@@ -420,6 +420,34 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     'fare@2026-03-02:1000-600=400 co2@2026-03-02:38-38=0|fare@2026-05-01:300-0=300|B@2027-01-05 upgrade@2027-01-05:600-0=600');
 }
 {
+  // the report of one month: only the items paid in it, the rest of the booking left out; no month is the whole year
+  const st = expenseState();
+  const monthTxt = (m) => E.expenseReport(st, 2026, { month: m }).bookings.map(b => `${b.code || b.flights[0].id}@${b.paidOn} ${costItems(b)}`).join(' | ');
+  assert.strictEqual(monthTxt(3), 'B@2026-03-02 fare@2026-03-02:1000-600=400 upgrade@2026-03-20:600-0=600');
+  assert.strictEqual(monthTxt(4), 'B@2026-04-14 co2@2026-04-14:38-38=0');
+  assert.strictEqual(`${monthTxt(2)}|${monthTxt(1)}`, '|');
+  const mar = E.expenseReport(st, 2026, { month: 3, trips: 'business' });
+  assert.strictEqual(`${mar.year}-${mar.month}:${Object.values(mar.total).join()}`, '2026-3:1600,600,1000');
+  assert.strictEqual(E.expenseReport(st, 2026, { month: 0 }).month, null);
+  assert.strictEqual(E.expenseReport(st, 2026, { month: 0 }).total.cost, E.expenseReport(st, 2026).total.cost);
+  // its CSV is named after the period
+  assert.strictEqual(`${S.expenseCsvName(mar)} ${S.expenseCsvName(E.expenseReport(st, 2026))}`, 'reisekosten-flug-2026-03.csv reisekosten-flug-2026.csv');
+}
+{
+  // the dashboard's costs per month match the report of each month once every cost has a paid date, also for a fare
+  // paid in the year before its flight (in that year's December, not in the month flown)
+  const st = expenseState();
+  st.bookings.U.fare = 120;
+  st.bookings.U.expense.paidOn = '2025-12-20';
+  const monthSum = (c) => Math.round(Object.values(c).reduce((a, v) => a + v.employer + v.personal, 0) * 100) / 100;
+  for (const y of [2025, 2026]) {
+    const split = E.costSplit(st, y, TODAY);
+    assert.strictEqual(split.months.map(monthSum).join(), Array.from({ length: 12 }, (_, i) => E.expenseReport(st, y, { month: i + 1 }).total.cost).join(), `costs per month ${y}`);
+  }
+  assert.strictEqual(costParts(E.costSplit(st, 2025, TODAY).months[11]), 'flight 0/120');
+  assert.strictEqual(costParts(E.costSplit(st, 2026, TODAY).months[4]), 'flight 0/300');   // May: p1 only, not U flown then
+}
+{
   // without a paid date a cost is left out of the report and listed until it is entered; a booking without costs needs none
   const st = expenseState();
   st.flights.push(lhBiz({ id: 'z1', date: '2026-06-01', bookingCode: 'Z' }), lhBiz({ id: 'z2', date: '2026-06-02', flightNo: 'LH9' }));

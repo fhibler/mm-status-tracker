@@ -16,6 +16,7 @@
   const REPORT_KEY = 'mm-status-tracker:report';
   let reportPrefs = { trips: 'all', collapse: false };   // Report tab: trips (E.REPORT_TRIPS) and detail shown (per browser, not part of the .json)
   try { const p = JSON.parse(localStorage.getItem(REPORT_KEY)); reportPrefs = { trips: p.trips in E.REPORT_TRIPS ? p.trips : 'all', collapse: p.collapse === true }; } catch { /* ignore */ }
+  let reportMonth = 0;   // Report tab: the month shown (1–12) or 0 for the whole year (per page view)
   const COST_VIEW_KEY = 'mm-status-tracker:costView';
   let costView = 'side';   // dashboard cost charts with the expense report: 'side' (items and who paid side by side) or 'combined' (per browser)
   try { if (localStorage.getItem(COST_VIEW_KEY) === 'combined') costView = 'combined'; } catch { /* ignore */ }
@@ -222,7 +223,8 @@
           </div></div>
         <div class="card kpi"><div class="label">Cost ${year} (flown + plan)</div>
           <div class="value fit">${money(totalCost, true)}</div>
-          <div class="meta"><span class="nw">${money(sum.cost.actual.total, true)} spent</span> · <span class="nw">${money(sum.cost.plan.total, true)} planned</span></div></div>
+          <div class="meta"><span class="nw">${money(sum.cost.actual.total, true)} spent</span> · <span class="nw">${money(sum.cost.plan.total, true)} planned</span>${
+            expensesOn() ? `<br><span class="nw" title="${PAID_TITLE}">${money(paidIn(st, year), true)} paid in ${year}</span>` : ''}</div></div>
       </div>`;
 
     const warn = sum.unknown ? `<div class="card warn-card"><b>${sum.unknown} segment(s) without haul information</b> earn 0 points until a route or haul is set. <button class="btn small" data-act="goto-flights">Fix in Activity</button></div>` : '';
@@ -419,6 +421,9 @@
     }
     return d;
   };
+  /** What was paid in `y` (E.costSplit, as the cost charts count it), next to the cost of the year's flights. */
+  const paidIn = (st, y) => { const d = costData(E.costSplit(st, y).total); return d.employer + d.personal; };
+  const PAID_TITLE = 'By the date paid, else the date flown, as the cost charts count it';
   const costLegend = () => `<div class="legend">${[...COST_KINDS, ...(expensesOn() && costView === 'side' ? PAYER_KINDS : [])]
     .map(([key, label]) => `<span><i class="sq c-${key}"></i>${label}</span>`).join('')}${
     expensesOn() && costView === 'combined' ? '<span class="muted">solid = employer · faded = personal</span>' : ''}</div>`;
@@ -486,7 +491,8 @@
         <td>${badge(h.statusActual)}${h.fromStatement ? ' <span class="muted">(statement)</span>' : ''}${hasPlan && h.statusForecast !== h.statusActual ? ` <span class="muted">→</span> ${badge(h.statusForecast)}` : ''}</td>
         <td>${h.statusActual !== 'NONE' || h.statusForecast !== 'NONE' ? C.fmtDate(E.validUntil(h.year)) : '–'}</td>
         <td>${badge(h.held)}${h.downgraded ? `<div class="muted">${downgradeTxt(h)}</div>` : h.carriedByPlan && h.held === h.carriedIn ? '<div class="muted">with planned flights</div>' : ''}</td>
-        <td class="num">${money(total, true)}${hasPlan ? ` <span class="muted">(${money(h.cost.plan.total, true)} plan)</span>` : ''}</td>
+        <td class="num">${money(total, true)}${hasPlan ? ` <span class="muted">(${money(h.cost.plan.total, true)} plan)</span>` : ''}${
+          expensesOn() ? `<div class="cpu" title="${PAID_TITLE}">${money(paidIn(st, h.year), true)} paid</div>` : ''}</td>
       </tr>`;
     }).join('');
     $('#histTable').innerHTML = `<table>
@@ -1240,9 +1246,13 @@
   /** Calendar years in which Activity marks a booking without a paid date (⚠, E.unpaidBookings): those of its segments. */
   const unpaidYears = () => [...new Set(E.unpaidBookings(state).flatMap(b => b.flights.map(f => +f.date.slice(0, 4))))].sort((a, b) => a - b);
 
+  /** The expense report the Report tab shows, exports and prints: the year or its month, the trips chosen. */
+  const reportData = () => E.expenseReport(state, year, { trips: reportPrefs.trips, month: reportMonth });
+
   const renderReport = () => {
     const host = $('#view-report'), collapse = reportPrefs.collapse;
-    const rep = E.expenseReport(state, year, reportPrefs), t = rep.total, trips = REPORT_TRIPS[reportPrefs.trips];
+    const rep = reportData(), t = rep.total, trips = REPORT_TRIPS[reportPrefs.trips];
+    const period = reportMonth ? `${C.MONTHS[reportMonth - 1]} ${year}` : year;
     const unpaid = E.unpaidBookings(state), unpaidYs = unpaidYears(), whatIfs = E.expenseWhatIfs(state, year);
     const amounts = (x) => E.EXPENSE_AMOUNTS.map(k => `<td class="num">${money(x[k])}</td>`).join('');
     const pref = (key, value, label) => `<button type="button" class="with-label" data-pref="${key}:${value}" aria-pressed="${reportPrefs[key] === value}">${label}</button>`;
@@ -1258,7 +1268,7 @@
     const cols = collapse ? 4 : 5;
 
     host.innerHTML = `
-      <p class="print-only">Flight costs paid in ${year} · ${trips} · as of ${C.fmtDate(E.todayISO())}</p>
+      <p class="print-only">Flight costs paid in ${period} · ${trips} · as of ${C.fmtDate(E.todayISO())}</p>
       ${unpaid.length ? `<div class="card warn-card no-print">
         <b>⚠ ${unpaid.length} booking${unpaid.length === 1 ? ' has' : 's have'} no paid date</b> and ${unpaid.length === 1 ? 'is' : 'are'} left out of the report
         until you enter ${unpaid.length === 1 ? 'it' : 'them'}. Activity marks ${unpaid.length === 1 ? 'it' : 'them'} with ⚠${
@@ -1266,15 +1276,16 @@
         <button class="btn small" data-act="goto-unpaid">Show in Activity</button>
       </div>` : ''}
       <div class="kpis">
-        ${kpi(`Cost paid in ${year}`, t.cost, `${rep.bookings.length} booking${rep.bookings.length === 1 ? '' : 's'}${reportPrefs.trips === 'all' ? '' : ` · ${trips}`}`)}
+        ${kpi(`Cost paid in ${period}`, t.cost, `${rep.bookings.length} booking${rep.bookings.length === 1 ? '' : 's'}${reportPrefs.trips === 'all' ? '' : ` · ${trips}`}`)}
         ${kpi('Employer', t.reimbursed, 'reimbursed to you')}
         ${kpi('Personal', t.own, 'cost − employer')}
       </div>
       <div class="card">
         <div class="card-head">
-          <h2>Costs paid in ${year}</h2>
+          <h2>Costs paid in ${period}</h2>
           <span class="sub">by the date paid · click a row to edit</span>
           <div class="right no-print">
+            <select id="reportMonth" aria-label="Period of the report, the CSV and the PDF">${['Full year', ...C.MONTHS].map((l, m) => `<option value="${m}" ${m === reportMonth ? 'selected' : ''}>${l}</option>`).join('')}</select>
             <select id="reportTrips" aria-label="Trips in the report, the CSV and the PDF">${Object.entries(REPORT_TRIPS).map(([k, l]) => `<option value="${k}" ${k === reportPrefs.trips ? 'selected' : ''}>${l}</option>`).join('')}</select>
             <div class="theme-switch" role="group" aria-label="Detail">${pref('collapse', false, 'Per item')}${pref('collapse', true, 'One line per booking')}</div>
             <button class="btn" data-act="report-csv" title="For a spreadsheet: German number and date formats">Export CSV</button>
@@ -1286,7 +1297,7 @@
             <th class="num">Cost</th><th class="num">Employer</th><th class="num">Personal</th></tr></thead>
           <tbody>${rows}</tbody>
           <tfoot><tr><td colspan="${cols}">Total</td>${amounts(t)}</tr></tfoot>
-        </table></div>` : `<p class="muted m0">No costs paid in ${year}${reportPrefs.trips === 'all' ? '' : ` · ${trips}`}.</p>`}
+        </table></div>` : `<p class="muted m0">No costs paid in ${period}${reportPrefs.trips === 'all' ? '' : ` · ${trips}`}.</p>`}
       </div>
       ${whatIfs.length ? `<div class="card no-print">
         <div class="card-head"><h2>Planner what-ifs ${year}</h2><span class="sub">upgrades and CO₂ boosters you try in the Planner on flights in ${year}</span>
@@ -1306,6 +1317,7 @@
     };
     $$('[data-pref]', host).forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.pref.split(':'); setPref(k, v === 'true'); }));
     $('#reportTrips', host).addEventListener('change', (e) => setPref('trips', e.target.value));
+    $('#reportMonth', host).addEventListener('change', (e) => { reportMonth = +e.target.value; render(); });
   };
 
   /* ================= settings view ================= */
@@ -2051,7 +2063,7 @@
     }
     if (act === 'goto-settings') { e.preventDefault(); setView('settings'); }
     if (act === 'goto-planner') setView('planner');
-    if (act === 'report-csv') { S.exportExpenseCsv(E.expenseReport(state, year, reportPrefs), reportPrefs.collapse, state.settings.currency); toast('Saved .csv'); }
+    if (act === 'report-csv') { S.exportExpenseCsv(reportData(), reportPrefs.collapse, state.settings.currency); toast('Saved .csv'); }
     if (act === 'report-print') window.print();
     if (act === 'load') $('#fileLoad').click();
     if (act === 'demo') {

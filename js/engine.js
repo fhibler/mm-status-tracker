@@ -779,17 +779,19 @@
   };
 
   /**
-   * Expense report of the costs paid in `year` (the year paid, not the year flown), per booking (E.bookings) of the
-   * trips `opts.trips` (a key of E.REPORT_TRIPS; all by default). Its items are the booking's costs paid in that year
-   * (see costItems), each with the personal part (own: cost − reimbursed, at least 0). Returns
-   * { year, bookings: [{ …booking, paidOn (its first item's), items, total }], total }, by the date paid, oldest first like Activity.
+   * Expense report of the costs paid in `year` (the year paid, not the year flown), or only in its month `opts.month`
+   * (1–12; the whole year without it), per booking (E.bookings) of the trips `opts.trips` (a key of E.REPORT_TRIPS; all
+   * by default). Its items are the booking's costs paid in that period (see costItems), each with the personal part
+   * (own: cost − reimbursed, at least 0). Returns { year, month (null for the year), bookings: [{ …booking, paidOn (its
+   * first item's), items, total }], total }, by the date paid, oldest first like Activity.
    */
   E.expenseReport = (state, year, opts = {}) => {
-    const y = String(year), trips = E.REPORT_TRIPS[opts.trips] || E.REPORT_TRIPS.all;
+    const month = opts.month || null, trips = E.REPORT_TRIPS[opts.trips] || E.REPORT_TRIPS.all;
+    const period = month ? `${year}-${String(month).padStart(2, '0')}` : `${year}-`;
     const sum = (xs) => Object.fromEntries(E.EXPENSE_AMOUNTS.map(k => [k, cents(xs.reduce((a, x) => a + x[k], 0))]));
     const bookings = [];
     for (const b of E.bookings(state)) {
-      const items = costItems(b).filter(x => x.paidOn.slice(0, 4) === y)
+      const items = costItems(b).filter(x => x.paidOn.startsWith(period))
         .map(x => ({ ...x, own: cents(Math.max(0, x.cost - x.reimbursed)) }))
         .sort((p, q) => p.paidOn.localeCompare(q.paidOn));
       if (!items.length) continue;
@@ -797,7 +799,7 @@
       if (trips(r)) bookings.push(r);
     }
     bookings.sort((a, b) => a.paidOn.localeCompare(b.paidOn));
-    return { year, bookings, total: sum(bookings.flatMap(b => b.items)) };
+    return { year, month, bookings, total: sum(bookings.flatMap(b => b.items)) };
   };
 
   /**

@@ -72,19 +72,22 @@ Miles & More status per calendar year (CY): Points, Qualifying Points (QP) and H
     every year in which something was paid.
   - Activity also marks an upgrade or CO₂ cost without a paid date of its own with *: the report counts it as paid with
     the fare.
-  - The **Report tab** shows the costs paid in the year by the date paid, oldest first like Activity, per item (fare,
-    upgrade, CO₂ compensation) or one line per booking: cost, employer and personal (never below zero), and the
-    Planner's upgrade and CO₂ what-ifs on the year's flights in the forecast. A filter picks the trips: all, personal,
-    business (all), business with a personal part in the year, or business without one.
-  - **Export CSV** for a spreadsheet (German formats: `;`, decimal comma, DD.MM.YYYY) and **Print / PDF** (A4 landscape),
-    both with the trips the filter shows.
+  - The **Report tab** shows the costs paid in the year, or in one of its months (a dropdown; "Full year" by default),
+    by the date paid, oldest first like Activity, per item (fare, upgrade, CO₂ compensation) or one line per booking:
+    cost, employer and personal (never below zero), and the Planner's upgrade and CO₂ what-ifs on the year's flights in
+    the forecast. A filter picks the trips: all, personal, business (all), business with a personal part in the year, or
+    business without one.
+  - **Export CSV** for a spreadsheet (German formats: `;`, decimal comma, DD.MM.YYYY; `reisekosten-flug-2026.csv`, or
+    `reisekosten-flug-2026-03.csv` for a month) and **Print / PDF** (A4 landscape), both with the period and the trips shown.
   - The dashboard's cost charts then show the items (flight, upgrade, CO₂ compensation) and what the employer and you
     paid: **side by side** (two bars per month and year: the items, and employer and personal) or **combined** (one bar,
     each item split into employer and a faded personal part), switched on the chart and remembered in this browser.
     They count what the forecast counts (not the flights left out of it), by the month and year paid (without a paid
     date: flown). With the
     "Planner" switch, its upgrade and CO₂ what-ifs count as personal and paid today, its extra segments as personal
-    on 31 December. The employer's and the personal part are shown only there and in the Report tab.
+    on 31 December. The employer's and the personal part are shown only there and in the Report tab. The cost tile
+    and the history table keep the cost of the year's flights (what €/P and the other costs per point use) and add
+    what was paid in the year, as the charts count it.
 - **CO₂ price estimate** (`MM.CO2_PRICE` in `js/data.js`): when you pick a booster, in the flight dialog or the
   planner, the cost is prefilled with the estimated lufthansa.com price until you type your own. It is fitted
   to 16 flights seen in Oct 2026 (all four packages each) and the costs paid in 2026. The packages are

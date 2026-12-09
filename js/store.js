@@ -358,7 +358,9 @@
     const total = ['Summe', '', '', '', ...(collapse ? [] : ['']), ...money(report.total)];
     return '\ufeff' + [head, ...rows, total].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
   };
-  S.exportExpenseCsv = (report, collapse, currency) => download(`reisekosten-flug-${report.year}.csv`, S.expenseCsv(report, collapse, currency), 'text/csv;charset=utf-8');
+  /** File name of the expense report's CSV: reisekosten-flug-2026.csv, or reisekosten-flug-2026-03.csv for a month. */
+  S.expenseCsvName = (report) => `reisekosten-flug-${report.year}${report.month ? `-${String(report.month).padStart(2, '0')}` : ''}.csv`;
+  S.exportExpenseCsv = (report, collapse, currency) => download(S.expenseCsvName(report), S.expenseCsv(report, collapse, currency), 'text/csv;charset=utf-8');
 
   S.importFile = (file) => file.text().then(S.parse);
 
