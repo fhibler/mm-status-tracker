@@ -126,9 +126,19 @@ Miles & More status per calendar year (CY): Points, Qualifying Points (QP) and H
 | Per segment (Lufthansa Group) | Economy | Premium Economy | Business | First |
 |---|---:|---:|---:|---:|
 | Continental      | 20 | 20 | 40  | 40  |
-| Intercontinental | 60 | 80 | 200 | 400 |
+| Intercontinental | 60 | 80 (**120** from 2027) | 200 | 400 |
 
+Flights from 1 January 2027 earn 120 Points and QP in intercontinental Premium Economy, whenever they were booked
+(Miles & More news of 11 Dec 2026; Star Alliance partners: 120 Points). A flight earns by the table of its date.
 HON Circle Points are earned only in Business and First.
+
+Points per segment are set per calendar year (pick the year at the top of the page): Settings shows the year's
+periods, which run from 1 January until the day before the next one starts, so they always cover the whole year. Add
+a period from a date (e.g. 30 May) to change the values from then on; it starts with the values it splits. The
+planner's extra segments earn by the period of 31 December. Only years that differ from the defaults are saved in
+the browser and the `.json`; a year set back to its defaults (also with "Reset <year> to defaults") is removed.
+Files saved before 2027 support had one table for all years: one equal to the defaults is dropped, one that differs
+is kept as the own values of each year before 2027 that has flights.
 
 | Status | Requirement within one calendar year |
 |---|---|
@@ -148,7 +158,7 @@ If you don't requalify in the following year, you land one level lower from Marc
 | Large   | +50% | +50% | +20% |
 | X-Large | +80% | +80% | +20% |
 
-The rules are based on the Miles & More programme as of 2024–2026. Check the official terms before you rely on them.
+The rules are based on the Miles & More programme as of 2024–2027. Check the official terms before you rely on them.
 
 ## Run locally
 

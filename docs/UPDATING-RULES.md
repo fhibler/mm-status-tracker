@@ -85,7 +85,8 @@ The `/at/en/`, `/de/en/` and `/row/en/` country versions contain the same rules.
 |---|---|
 | Airline group, new airline, IATA/ICAO code | `js/data.js` → `MM.AIRLINES` (keep the source comment above it current) |
 | Zones | `js/data.js` → `MM.REGIONS` (ISO 3166 alpha-2 codes; also used by `E.autoHaul`) |
-| Points per segment, HON cabins, thresholds, rail caps, Marriott stays, CO₂ boosters | `js/data.js` → `MM.DEFAULT_RULES` |
+| Points per segment | `js/data.js` → `MM.POINTS_TABLES`: add a table with the first calendar year it applies to (`from`); never change the table of years that have passed. A change within a year is set by the user as periods in Settings (`rules.pointsByYear`) |
+| HON cabins, thresholds, rail caps, Marriott stays, CO₂ boosters | `js/data.js` → `MM.DEFAULT_RULES` |
 | Hotel stays (Points per stay, minimum nights, yearly cap) | `js/data.js` → `MM.DEFAULT_RULES.marriott`; logic in `js/engine.js` → `E.stayEarn` |
 | Cabins per haul (Lufthansa Group continental: Economy and Business; used by the planner) | `js/data.js` → `MM.CONTINENTAL_CLASSES`; logic in `js/engine.js` → `E.cabins` |
 | Extra Benefits milestones | `js/data.js` → `MM.EXTRA_BENEFITS` (and its "checked" date in the comment above it and in the hint below "How Extra Benefits work" in `js/app.js`); logic in `js/engine.js` → `E.extraBenefits` |
@@ -102,8 +103,13 @@ The `/at/en/`, `/de/en/` and `/row/en/` country versions contain the same rules.
 
 Users keep their rules in localStorage and in exported `.json` files, and `S.normalize` keeps stored values over
 the defaults. A changed default therefore does **not** reach existing data on its own. The app has a single user
-and keeps no migration code apart from one alias (the old migrations were removed on 2026-10-16, after the data had
-been migrated): `S.normalize` reads the upgrade type `voucher` of older versions as `miles`.
+and keeps little migration code (the old migrations were removed on 2026-10-16, after the data had been migrated):
+`S.normalize` reads the upgrade type `voucher` of older versions as `miles`, and turns the single points table of
+data saved before December 2026 (`rules.points`) into own periods of the years before 2027 with flights where it
+differs from the default (drop this once the user's `.json` files have been re-saved).
+
+Points per segment are different: they are not stored unless the user changed them (`rules.pointsByYear` holds only
+years that differ from `MM.POINTS_TABLES`), so a new table in `MM.POINTS_TABLES` reaches existing data on its own.
 
 1. Tell the user which value changed. They update it in Settings, or use "Reset rules to defaults" if they never
    changed the rules on purpose.
@@ -132,6 +138,10 @@ been migrated): `S.normalize` reads the upgrade type `voucher` of older versions
 - **Points only (Star Alliance):** A3, AC, CA, AI, NZ, NH, OZ, AV, CM, MS, ET, BR, ZH, SQ, SA, TP, TG, TK, UA
 - **No status credit:** KC, CX, LA, OA (award-mile partners), WK (except LX8000–8499 bookings)
 - **Points per segment:** continental 20 / 20 / 40 / 40; intercontinental 60 / 80 / 200 / 400 (Y / W / C / F)
+- **From 2027 (news "More Points in Premium Economy Class from 2027", 11 Dec 2026, pasted by the user as PDF on
+  2026-12-13):** flights from 1 Jan 2027 earn 120 Points and QP in Premium Economy, regardless of the booking date, on
+  Austrian, Brussels, Discover, ITA, Lufthansa, SWISS and LOT, and 120 Points on intercontinental Star Alliance flights.
+  It doesn't say continental: the app keeps 20 there (Lufthansa Group has no continental Premium Economy in the app)
 - **Thresholds:** FTL 650 P + 325 QP; SEN 2,000 P + 1,000 QP; HON 6,000 HON
 - **Rail caps:** FTL 160 QP, SEN 500 QP, HON 1,000 HON
 - **Marriott Bonvoy:** 40 Points per stay of 2+ nights, max 120 Points per calendar year, no QP / HON

@@ -76,6 +76,41 @@ assert.strictEqual(pts(earn({ flightNo: 'LH1', route: fraJfk, bookedClass: 'Firs
   const e = earn({ flightNo: 'LH1', route: fraJfk, bookedClass: 'Economy', upgradeClass: 'Business', upgradeType: 'bid', earnClassOverride: 'Premium Economy' });
   assert.strictEqual(`${e.cls}:${pts(e)}`, 'Premium Economy:80,80,0');   // cabin override beats the upgrade
 }
+
+/* ---------- points per segment by calendar year and period ---------- */
+{
+  const pe = (o) => pts(earn({ flightNo: 'LH1', route: fraJfk, bookedClass: 'Premium Economy', upgradeClass: 'Premium Economy', ...o }));
+  // default tables: 120 in intercontinental Premium Economy for flights from 1 Jan 2027 (also Star Alliance, Points only)
+  assert.strictEqual([['2026-12-31'], ['2027-01-01'], ['2023-06-01']].map(([date]) => pe({ date })).join('|'), '80,80,0|120,120,0|80,80,0');
+  assert.strictEqual(pe({ date: '2027-03-01', flightNo: 'UA1' }), '120,0,0');
+  assert.strictEqual(pe({ date: '2027-03-01', flightNo: 'UA1', route: fraZrh }), '20,0,0');   // continental unchanged
+  assert.strictEqual(E.pointPeriods(rules, 2027).map(p => `${p.from}:${p.points.intercontinental['Premium Economy']}`).join(), '2027-01-01:120');
+  // a year's own periods: each until the day before the next one; other years keep their default
+  const biz = (n) => ({ intercontinental: { Business: n } });
+  const ps = S.pointPeriods(2027, [{ from: '2027-05-30', points: biz(250) }, { from: '2027-01-01', points: {} }]);
+  const own = { ...rules, pointsByYear: { 2027: ps } };
+  const bizOn = (date) => E.earn(lhBiz({ date }), own).p;
+  assert.strictEqual(['2026-06-01', '2027-05-29', '2027-05-30', '2027-12-31'].map(bizOn).join(), '200,200,250,250');
+  assert.strictEqual(ps.map((p, i) => `${p.from}–${E.periodEnd(ps, i)}`).join(), '2027-01-01–2027-05-29,2027-05-30–2027-12-31');
+  assert.strictEqual(ps[1].points.intercontinental['Premium Economy'], 120);   // values not given: the year's default
+  // made valid: only real dates in the year, sorted, one per date, the first from 1 January, equal neighbours joined
+  const v = S.pointPeriods(2027, [{ from: '2027-09-01', points: biz(300) }, { from: '2026-12-01', points: biz(1) }, { from: '2027-02-30', points: biz(2) },
+    { from: '2027-03-01', points: biz(250) }, { from: '2027-03-01', points: biz(3) }, { from: '2027-04-01', points: biz(250) }, null]);
+  assert.strictEqual(v.map(p => `${p.from}:${p.points.intercontinental.Business}`).join(), '2027-01-01:250,2027-09-01:300');
+  // the default all year is no own period (not saved): also when split into periods of the same values
+  assert.strictEqual(S.pointPeriods(2027, [{ from: '2027-01-01', points: {} }, { from: '2027-06-01', points: biz(200) }]), null);
+  assert.strictEqual(S.pointPeriods(2027, 'x'), null);
+  assert.strictEqual(S.pointPeriods(2026, [{ from: '2026-01-01', points: E.defaultPoints(2027) }]).length, 1);   // 120 differs in 2026
+  const ru = { pointsByYear: { 2027: ps } };
+  S.setPointPeriods(ru, 2028, [{ from: '2028-01-01', points: biz(210) }]);
+  S.setPointPeriods(ru, 2027, null);
+  assert.strictEqual(Object.keys(ru.pointsByYear).join(), '2028');
+  // the planner's extra segments count on 31 December, by the table that applies then
+  const row = { count: 1, kind: 'STAR', haul: 'intercontinental', cls: 'Premium Economy', co2Level: 'none' };
+  assert.strictEqual([2026, 2027].map(y => E.mixRowEarn(row, y, rules).p).join(), '80,120');
+  assert.strictEqual(E.mixRowEarn({ ...row, kind: 'LHG', cls: 'Business' }, 2027, own).p, 250);
+}
+
 // earning groups as listed by Miles & More
 assert.strictEqual(earn({ flightNo: 'OU1', route: fraZrh }).qp, 20);    // Croatia: Lufthansa Group
 assert.strictEqual(earn({ flightNo: 'LO1', route: fraZrh }).qp, 20);    // LOT
@@ -698,21 +733,38 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual(E.effective(rail.total, 'SEN', rules).qp, 300 + 500);
   // "fill the gap"
   const t0 = { p: 0, qp: 0, hon: 0, qpRail: 0, honRail: 0 };
-  const need = (t, key, haul, cls) => E.segmentsNeeded(t, key, { haul, cls, co2Level: 'none' }, rules).n;
+  const need = (t, key, haul, cls) => E.segmentsNeeded(t, key, { haul, cls, co2Level: 'none' }, 2026, rules).n;
   assert.strictEqual(need(t0, 'FTL', 'intercontinental', 'Business'), 4);           // 650 P / 200
   assert.strictEqual(need(t0, 'HON', 'intercontinental', 'Economy'), Infinity);     // no HON in Economy
   assert.strictEqual(need({ ...t0, p: 650, qp: 325 }, 'FTL', 'continental', 'Economy'), 0);
   assert.strictEqual(need({ ...t0, p: 700, qp: 400, qpRail: 300 }, 'FTL', 'continental', 'Economy'), 4);   // 100 + 160 QP count: 65 missing
-  assert.strictEqual(pts(E.segmentsNeeded(t0, 'FTL', { haul: 'continental', cls: 'Business', co2Level: 'medium' }, rules).e), '48,48,48');
+  assert.strictEqual(pts(E.segmentsNeeded(t0, 'FTL', { haul: 'continental', cls: 'Business', co2Level: 'medium' }, 2026, rules).e), '48,48,48');
   assert.strictEqual(Object.values(E.gap({ ...t0, p: 600, qp: 400 }, 'FTL', rules)).join(','), '50,0');
 }
 
 /* ---------- store: normalize, parse, file name ---------- */
 {
   // saved rules are taken value by value; non-numbers and unknown keys are ignored (no migrations: a stored 300 stays 300)
-  const ru = state({ settings: { rules: { co2: { small: { p: 7 } }, points: { intercontinental: { First: '300', Business: 'x' } }, honClasses: ['First', 'Bogus'], extra: 1 } } }).settings.rules;
-  assert.strictEqual(`${ru.co2.small.p},${ru.co2.small.qp},${ru.points.intercontinental.First},${ru.points.intercontinental.Business}`, '7,5,300,200');
+  const ru = state({ settings: { rules: { co2: { small: { p: 7 } }, thresholds: { FTL: { p: '700', qp: 'x' } }, honClasses: ['First', 'Bogus'], extra: 1 } } }).settings.rules;
+  assert.strictEqual(`${ru.co2.small.p},${ru.co2.small.qp},${ru.thresholds.FTL.p},${ru.thresholds.FTL.qp}`, '7,5,700,325');
   assert.strictEqual(`${ru.honClasses.join('+')}:${'extra' in ru}`, 'First:false');
+  // points per segment: only years that differ from the default are kept, so the default is never saved
+  {
+    const own = [{ from: '2027-01-01', points: {} }, { from: '2027-05-30', points: { continental: { Economy: 25 } } }];
+    const pby = (rulesIn, flights = []) => state({ settings: { rules: rulesIn }, flights }).settings.rules.pointsByYear;
+    const keep = pby({ pointsByYear: { 2027: own, 2028: [{ from: '2028-01-01', points: {} }], 1999: own, x: own } });
+    assert.strictEqual(`${Object.keys(keep)}:${keep[2027].map(p => `${p.from}:${p.points.continental.Economy}`)}`, '2027:2027-01-01:20,2027-05-30:25');
+    assert.strictEqual(JSON.stringify(S.empty().settings.rules.pointsByYear), '{}');
+    // older data had one table for all years (rules.points): equal to the default it is dropped; one that differs
+    // becomes the own table of each year with flights before 2027 (a year's own periods win)
+    const flights = ['2025-05-01', '2026-05-01', '2026-08-01', '2027-05-01'].map(date => S.newFlight(date));
+    const legacy = (points, more) => pby({ points, ...more }, flights);
+    assert.strictEqual(JSON.stringify(legacy(MM.POINTS_TABLES[0].points)), '{}');
+    assert.strictEqual('points' in state({ settings: { rules: { points: MM.POINTS_TABLES[0].points } } }).settings.rules, false);
+    const old = legacy({ intercontinental: { First: '300' } }, { pointsByYear: { 2026: [{ from: '2026-01-01', points: { intercontinental: { First: 350 } } }] } });
+    assert.strictEqual(Object.entries(old).map(([y, ps]) => `${y}:${ps.length}:${ps[0].points.intercontinental.First}:${ps[0].points.intercontinental.Business}`).join(), '2025:1:300:200,2026:1:350:200');
+    assert.strictEqual(Object.keys(legacy({ intercontinental: { First: 300 } }, { pointsByYear: { 2026: [{ from: '2026-01-01', points: {} }] } })).join(), '2025');
+  }
   // IDs end up in HTML and selectors: unsafe and repeated ones are replaced; invalid entries are dropped
   const rawCache = { 'LH1 2026-01-01': null, 'LH2 2026-01-01': { date: '2026-01-01', fetchedAt: '2026-01-01T10:00:00.000Z', status: 'notfound' },
       LH3: { status: 'ok' },   // saved before lookups had a date

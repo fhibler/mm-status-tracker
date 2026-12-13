@@ -169,8 +169,21 @@
   /** Upgrade type of a planner what-if: a paid upgrade, which earns in the upgraded cabin (see E.upgradeEarns). */
   E.WHATIF_UPGRADE = 'fixed-online';
 
+  /* ---------- points per segment by flight date ---------- */
+  /** The default points table of calendar year `year` (MM.POINTS_TABLES; before the first one, the first). */
+  E.defaultPoints = (year) => (MM.POINTS_TABLES.filter(t => t.from <= year).pop() || MM.POINTS_TABLES[0]).points;
+  /** The periods of points per segment of a calendar year: its own (rules.pointsByYear), else the default all year. */
+  E.pointPeriods = (rules, year) => rules.pointsByYear[year] || [{ from: `${year}-01-01`, points: E.defaultPoints(year) }];
+  /** Last day of period i: the day before the next period starts, else 31 December. */
+  E.periodEnd = (periods, i) => (i + 1 < periods.length ? E.dayBefore(periods[i + 1].from) : `${periods[i].from.slice(0, 4)}-12-31`);
+  /** The points table ({ continental, intercontinental } per cabin) that applies on `date`. */
+  E.pointsTable = (rules, date) => {
+    const ps = E.pointPeriods(rules, +date.slice(0, 4));
+    return (ps.filter(p => p.from <= date).pop() || ps[0]).points;
+  };
+
   /**
-   * Points earned for one segment, incl. CO2 booster.
+   * Points earned for one segment, incl. CO2 booster, by the points table of its date (E.pointsTable).
    * transport: 'flight' (default), 'rail' (Austrian AIRail, Lufthansa Express Rail, SWISS Air Rail – earns like
    * a flight, but QP/HON count towards a status only up to rules.railCaps; no CO₂ booster), 'bus' (Lufthansa Express
    * Bus – no credit).
@@ -182,7 +195,7 @@
     const rail = f.transport === 'rail';
     const zero = { p: 0, qp: 0, hon: 0, haul, group, cls, rail, unknown: !haul };
     if (!haul || group === 'NONE') return zero;
-    const per = rules.points[haul][cls];
+    const per = E.pointsTable(rules, f.date)[haul][cls];
     const base = {
       p: per,
       qp: group === 'LHG' ? per : 0,
@@ -504,24 +517,26 @@
 
   /* ---------- planner scenarios ---------- */
   /**
-   * What one segment of a row of a planned mix (`count` extra segments of a kind) earns by, as a flight's fields.
+   * What one segment of a row of a planned mix (`count` extra segments of a kind) earns by, as a flight's fields; it
+   * counts on 31 December of the plan's year.
    * kind: 'LHG' (Lufthansa Group flight), 'STAR' (Star Alliance flight, Points only) or 'RAIL' (train: continental,
    * no CO₂ booster, QP / HON capped).
    */
-  const mixSegment = (row) => {
+  const mixSegment = (row, year) => {
     const rail = row.kind === 'RAIL';
-    return { transport: rail ? 'rail' : 'flight', earningGroup: row.kind === 'STAR' ? 'STAR' : 'LHG',
+    return { date: `${year}-12-31`, transport: rail ? 'rail' : 'flight', earningGroup: row.kind === 'STAR' ? 'STAR' : 'LHG',
       haulOverride: rail ? 'continental' : row.haul, bookedClass: row.cls, upgradeClass: row.cls, co2Level: rail ? 'none' : row.co2Level };
   };
-  /** The earning of one segment of a row of a planned mix (see mixSegment). */
-  E.mixRowEarn = (row, rules) => E.earn(mixSegment(row), rules);
+  /** The earning of one segment of a row of a planned mix of calendar year `year` (see mixSegment). */
+  E.mixRowEarn = (row, year, rules) => E.earn(mixSegment(row, year), rules);
 
   /**
    * "Fill the gap": how many more Lufthansa Group flights of one type (seg = { haul, cls, co2Level }) close the gap
-   * to status `key` on top of totals t (Infinity if they can't). e: the earning of one of them.
+   * to status `key` on top of totals t of calendar year `year` (Infinity if they can't). e: the earning of one of them,
+   * on 31 December like the planner's extra segments.
    */
-  E.segmentsNeeded = (t, key, seg, rules) => {
-    const e = E.mixRowEarn({ ...seg, kind: 'LHG' }, rules), g = E.gap(t, key, rules);
+  E.segmentsNeeded = (t, key, seg, year, rules) => {
+    const e = E.mixRowEarn({ ...seg, kind: 'LHG' }, year, rules), g = E.gap(t, key, rules);
     const n = Math.max(0, ...Object.keys(g).map(k => (g[k] === 0 ? 0 : e[k] ? Math.ceil(g[k] / e[k]) : Infinity)));
     return { n, e };
   };
@@ -643,7 +658,7 @@
     const counts = E.mixCounts(year, today);
     let mixCost = 0;
     const mix = plan.mix.map(row => {
-      const n = counts ? row.count : 0, e = E.mixRowEarn(row, rules), cost = n * row.cost;
+      const n = counts ? row.count : 0, e = E.mixRowEarn(row, year, rules), cost = n * row.cost;
       addEarn(total, e, n);
       mixCost += cost;
       return { row, n, e, sum: { p: n * e.p, qp: n * e.qp, hon: n * e.hon }, cost };
@@ -685,12 +700,11 @@
       return plan ? scenarioFlight(f, plan, undefined, today) : f;
     });
     for (const [y, plan] of Object.entries(state.plans)) {
-      const date = `${y}-12-31`;
       if (!E.mixCounts(+y, today)) continue;
       for (const row of plan.mix) {
         for (let i = 0; i < row.count; i++) {
           flights.push({
-            id: `plan-${y}-${row.id}-${i}`, bookingCode: '', date, flightNo: 'Planner', operatingFlightNo: '', ...mixSegment(row),
+            id: `plan-${y}-${row.id}-${i}`, bookingCode: '', flightNo: 'Planner', operatingFlightNo: '', ...mixSegment(row, y),
             upgradeType: '', flightCost: +row.cost || 0, upgradeCost: 0, co2Cost: 0,
             upgradePaidOn: '', upgradePaidBy: 'personal', co2PaidOn: '', co2PaidBy: 'personal',
             expense: { paidOn: '', business: false, reimbursed: null, award: false },

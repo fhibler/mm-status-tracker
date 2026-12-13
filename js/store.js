@@ -236,6 +236,51 @@
     return [k, x !== null && x !== '' && Number.isFinite(+x) ? +x : v];
   }));
 
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /**
+   * The periods of points per segment of calendar year `year` (MM.DEFAULT_RULES.pointsByYear) made valid: inside the
+   * year, sorted by start, one per start date, the first from 1 January (so they cover the whole year), the values over
+   * the year's default (E.defaultPoints, like mergeRules), and neighbours with the same values joined. null when that is
+   * the default all year, which is not saved.
+   */
+  S.pointPeriods = (year, raw) => {
+    const def = E.defaultPoints(year), out = [];
+    const list = (Array.isArray(raw) ? raw : [])
+      .filter(p => isObj(p) && typeof p.from === 'string' && E.parseDate(p.from) === p.from && +p.from.slice(0, 4) === year)
+      .sort((a, b) => a.from.localeCompare(b.from));
+    for (const p of list) {
+      const points = mergeRules(def, p.points), last = out[out.length - 1];
+      if (last && (last.from === p.from || same(last.points, points))) continue;
+      out.push({ from: p.from, points });
+    }
+    if (!out.length) return null;
+    out[0].from = `${year}-01-01`;
+    return out.length === 1 && same(out[0].points, def) ? null : out;
+  };
+  /** Sets (or, with null, resets to the default) the periods of points per segment of a year in the rules (S.pointPeriods). */
+  S.setPointPeriods = (rules, year, periods) => {
+    const ps = S.pointPeriods(year, periods);
+    if (ps) rules.pointsByYear[year] = ps; else delete rules.pointsByYear[year];
+  };
+  /**
+   * Own periods of points per segment by year. Older data had one table for all years (rules.points): one that differs
+   * from the default becomes the own table of each year with flights before the 2027 table (temporary, until the data
+   * has been re-saved; one equal to the default is just dropped).
+   */
+  const normalizePointsByYear = (rules, flights) => {
+    const out = {}, seen = new Set();
+    const add = (y, raw) => { if (!seen.has(y)) S.setPointPeriods({ pointsByYear: out }, y, raw); seen.add(y); };
+    for (const [y, ps] of Object.entries(isObj(rules) && isObj(rules.pointsByYear) ? rules.pointsByYear : {})) {
+      if (/^\d{4}$/.test(y) && S.validYear(+y)) add(+y, ps);
+    }
+    if (isObj(rules) && isObj(rules.points)) {
+      for (const y of new Set(flights.map(f => +f.date.slice(0, 4)))) {
+        if (E.defaultPoints(y) === MM.POINTS_TABLES[0].points) add(y, [{ from: `${y}-01-01`, points: rules.points }]);
+      }
+    }
+    return out;
+  };
+
   const normalizePlans = (raw) => {
     const out = {};
     for (const [y, p] of Object.entries(isObj(raw) ? raw : {})) {
@@ -283,6 +328,7 @@
     }
     s.apiCache = Object.fromEntries(Object.entries(isObj(raw.apiCache) ? raw.apiCache : {}).filter(([k, c]) => cacheEntry(k, c)));
     s.flights = list(raw.flights, S.newFlight).map(normalizeFlight);
+    s.settings.rules.pointsByYear = normalizePointsByYear(set.rules, s.flights);
     s.adjustments = list(raw.adjustments, S.newAdjustment);
     s.stays = list(raw.stays, S.newStay);
     for (const [k, b] of Object.entries(isObj(raw.bookings) ? raw.bookings : {})) {

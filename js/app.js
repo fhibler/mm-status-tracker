@@ -111,6 +111,7 @@
     const ys = new Set([...E.years(state), ...(expensesOn() ? E.paidYears(state) : [])]);   // a fare may be paid in the year before the flight
     ys.add(new Date().getFullYear() + 1);
     ys.add(year);
+    for (const y of Object.keys(state.settings.rules.pointsByYear)) ys.add(+y);   // own points per segment (Settings)
     const ss = state.settings.startStatus;
     if (ss.status !== 'NONE' && ss.year) ys.add(ss.year);
     const sel = $('#yearSelect');
@@ -1208,7 +1209,7 @@
     const host = $('#gapCard'), rules = state.settings.rules, { haul, cls, co2Level } = gapPrefs;
     const target = gapPrefs.target || MM.STATUSES.find(k => E.rank(st) < E.rank(k)) || 'HON';
     const reached = E.rank(st) >= E.rank(target);   // also when the status comes from the statement
-    const need = E.segmentsNeeded(total, target, { haul, cls, co2Level }, rules), e = need.e;
+    const need = E.segmentsNeeded(total, target, { haul, cls, co2Level }, year, rules), e = need.e;
     const n = reached ? 0 : need.n;
     host.innerHTML = `
       <div class="card-head"><h2>Fill the gap</h2><span class="sub">how many more segments of one type you need on top of the scenario</span></div>
@@ -1327,6 +1328,108 @@
     : d.length === 15 ? `File name: ${S.fileName({ settings: { memberNumber: d } })}`
     : `${d.length} digits – card numbers usually have 15. File name: ${S.fileName({ settings: { memberNumber: d } })}`);
 
+  /* ---------- Settings: points per segment of the calendar year shown, in periods ---------- */
+  const CALENDAR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+  /** A YYYY/MM/DD date field like the dialogs' (wire it with wireDateField). */
+  const dateFieldHtml = (name, iso, attrs = '') => `<span class="date-field">
+      <input name="${name}" ${attrs} value="${dateToField(iso)}" placeholder="YYYY/MM/DD" inputmode="numeric" maxlength="10" autocomplete="off">
+      <button type="button" class="date-btn" aria-label="Open calendar" title="Open calendar">${CALENDAR_ICON}</button>
+      <input type="date" class="date-native" tabindex="-1" aria-hidden="true"></span>`;
+  /** Wires a field of dateFieldHtml; onPick runs after a date is picked in the calendar. */
+  const wireDateFieldHtml = (input, onPick) => wireDateField(input, input.nextElementSibling, input.nextElementSibling.nextElementSibling, onPick);
+  /**
+   * The year's periods as edited. A new period starts with the values of the one it splits, so until a value changes it
+   * equals its neighbour and isn't saved (S.pointPeriods); it stays shown as long as the saved periods are what it makes.
+   */
+  let ptsDraft = null;
+  const shownPeriods = () => {
+    const saved = state.settings.rules.pointsByYear[year] || null;
+    if (!ptsDraft || ptsDraft.year !== year || JSON.stringify(S.pointPeriods(year, ptsDraft.periods)) !== JSON.stringify(saved)) {
+      ptsDraft = { year, periods: JSON.parse(JSON.stringify(E.pointPeriods(state.settings.rules, year))) };
+    }
+    return ptsDraft.periods;
+  };
+  const renderPoints = () => {
+    const host = $('#ptsCard'), r = state.settings.rules, ps = shownPeriods();
+    const stateTxt = () => (r.pointsByYear[year] ? `own values for ${year}` : `defaults for ${year}`);
+    const others = Object.keys(r.pointsByYear).map(Number).filter(y => y !== year);
+    host.innerHTML = `
+      <div class="card-head"><h2>Points per segment · CY ${year}</h2><span class="sub">Lufthansa Group: Points = Qualifying Points</span>
+        <div class="right"><span class="pill" id="ptsState">${stateTxt()}</span></div></div>
+      ${ps.map((p, i) => `<div class="period">
+        <div class="grid">
+          <label>From${i ? dateFieldHtml('ptsFrom', p.from, `data-pts-from="${i}"`) : `<input value="${C.fmtDate(p.from)}" disabled>`}</label>
+          <label>Until<input value="${C.fmtDate(E.periodEnd(ps, i))}" disabled></label>
+          ${i ? `<button class="btn small period-btn" data-pts-remove="${i}">Remove period</button>` : ''}
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Cabin</th><th class="num">Continental</th><th class="num">Intercontinental</th></tr></thead>
+          <tbody>${MM.CLASSES.map(c => `<tr class="static"><td>${c}</td>${['continental', 'intercontinental'].map(h => `
+            <td class="num"><input type="number" min="0" data-pts="${i}.${h}.${c}" value="${p.points[h][c]}" aria-label="${HAUL_LABEL[h]} ${c}"></td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div></div>`).join('')}
+      <div class="grid period">
+        <label>New period from${dateFieldHtml('ptsSplit', '')}</label>
+        <button class="btn small period-btn" data-pts-split>+ Add period</button>
+      </div>
+      <div class="period"><div class="muted">HON Circle Points (Lufthansa Group, all periods) in</div>
+        <div class="grid">${MM.CLASSES.map(c => `<label class="check"><input type="checkbox" data-hon="${c}" ${r.honClasses.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></div>
+      <p class="hint">Each period runs until the day before the next one starts, so together they cover ${year}. A flight earns by the
+        period of its date, the planner's extra segments by 31 December. Only values that differ from the defaults are saved.${others.length ? `
+        Own values also in ${others.join(', ')} (pick the year at the top).` : ''} Star Alliance partners earn Points only (no QP / HON).
+        Other airlines earn nothing.</p>
+      ${r.pointsByYear[year] ? `<div class="btn-row"><button class="btn" data-pts-reset>Reset ${year} to defaults</button></div>` : ''}`;
+    const store = (msg) => { S.setPointPeriods(r, year, ps); save(); renderPoints(); toast(msg); };
+    /** The date of a start field if a period can start on it: in the year, after 1 January, not the start of another one. */
+    const startOn = (input, self) => {
+      const iso = E.parseDate(input.value);
+      if (iso && +iso.slice(0, 4) === year && iso > `${year}-01-01` && !ps.some((p, i) => i !== self && p.from === iso)) return iso;
+      toast(`Pick a date in ${year} after 1 January on which no other period starts`);
+      return null;
+    };
+    const byStart = () => ps.sort((a, b) => a.from.localeCompare(b.from));
+    $$('[data-pts]', host).forEach(inp => inp.addEventListener('change', () => {
+      const [i, h, c] = inp.dataset.pts.split('.'), t = ps[+i].points[h];
+      t[c] = Math.max(0, Math.round(+inp.value) || 0);
+      inp.value = t[c];
+      S.setPointPeriods(r, year, ps);
+      save(); $('#ptsState', host).textContent = stateTxt(); toast('Points per segment updated');
+    }));
+    $$('[data-pts-from]', host).forEach(inp => {
+      const i = +inp.dataset.ptsFrom;
+      const move = () => {
+        const iso = startOn(inp, i);
+        if (!iso) { inp.value = dateToField(ps[i].from); return; }
+        if (iso === ps[i].from) return;
+        ps[i].from = iso;
+        byStart();
+        store('Period moved');
+      };
+      inp.addEventListener('change', move);
+      wireDateFieldHtml(inp, move);
+    });
+    const split = $('[name="ptsSplit"]', host);
+    wireDateFieldHtml(split);
+    $('[data-pts-split]', host).addEventListener('click', () => {
+      const iso = startOn(split, -1);
+      if (!iso) return;
+      ps.push({ from: iso, points: JSON.parse(JSON.stringify(E.pointsTable({ pointsByYear: { [year]: ps } }, iso))) });
+      byStart();
+      store(`New period from ${C.fmtDate(iso)}: now change its values`);
+    });
+    $$('[data-pts-remove]', host).forEach(b => b.addEventListener('click', () => {
+      ps.splice(+b.dataset.ptsRemove, 1);
+      store('Period removed');
+    }));
+    const reset = $('[data-pts-reset]', host);
+    if (reset) reset.addEventListener('click', () => { ptsDraft = null; S.setPointPeriods(r, year, null); save(); renderPoints(); toast(`Points per segment ${year}: defaults`); });
+    $$('[data-hon]', host).forEach(cb => cb.addEventListener('change', () => {
+      const set = new Set(r.honClasses);
+      cb.checked ? set.add(cb.dataset.hon) : set.delete(cb.dataset.hon);
+      r.honClasses = MM.CLASSES.filter(c => set.has(c));
+      save(); toast('Rules updated');
+    }));
+  };
+
   const renderSettings = () => {
     const r = state.settings.rules;
     const host = $('#view-settings');
@@ -1349,17 +1452,7 @@
             ${C.fmtDate(E.validUntil(+ssYear))}. If you don't requalify, the usual one-level downgrade applies.
             Leave on "None" if you track all your flights from the year you earned it.</p>
         </div>
-        <div class="card">
-          <div class="card-head"><h2>Points per segment</h2><span class="sub">Lufthansa Group: Points = Qualifying Points</span></div>
-          <div class="table-wrap"><table>
-            <thead><tr><th>Cabin</th><th class="num">Continental</th><th class="num">Intercontinental</th><th>HON Points</th></tr></thead>
-            <tbody>${MM.CLASSES.map(c => `<tr class="static"><td>${c}</td>
-              <td class="num"><input type="number" min="0" data-rule="points.continental.${c}" value="${r.points.continental[c]}"></td>
-              <td class="num"><input type="number" min="0" data-rule="points.intercontinental.${c}" value="${r.points.intercontinental[c]}"></td>
-              <td><input type="checkbox" data-hon="${c}" ${r.honClasses.includes(c) ? 'checked' : ''} aria-label="HON Circle Points in ${c}"></td></tr>`).join('')}</tbody>
-          </table></div>
-          <p class="hint">Star Alliance partners earn Points only (no QP / HON). Other airlines earn nothing.</p>
-        </div>
+        <div class="card" id="ptsCard"></div>
         <div class="card">
           <div class="card-head"><h2>Status thresholds</h2><span class="sub">per calendar year</span></div>
           <div class="table-wrap"><table>
@@ -1445,12 +1538,7 @@
       o[path[0]] = Math.max(0, +inp.value || 0);
       save(); toast('Rules updated');
     }));
-    $$('[data-hon]', host).forEach(cb => cb.addEventListener('change', () => {
-      const set = new Set(state.settings.rules.honClasses);
-      cb.checked ? set.add(cb.dataset.hon) : set.delete(cb.dataset.hon);
-      state.settings.rules.honClasses = MM.CLASSES.filter(c => set.has(c));
-      save(); toast('Rules updated');
-    }));
+    renderPoints();
     $('#currency', host).addEventListener('change', (e) => { state.settings.currency = e.target.value; save(); toast('Currency updated'); });
     $('#adbVia', host).addEventListener('change', (e) => {
       state.settings.aerodataboxVia = A.adbVia(e.target.value);

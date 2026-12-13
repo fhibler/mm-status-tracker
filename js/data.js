@@ -137,13 +137,28 @@ MM.CO2_PRICE = {
   },
 };
 
-/* Default rules (Miles & More status programme since 2024). Editable in Settings. */
-MM.DEFAULT_RULES = {
-  points: {
-    // Points / Qualifying Points per segment on Lufthansa Group airlines (same value for P and QP).
+/* Points / Qualifying Points per segment on Lufthansa Group airlines (same value for P and QP; Star Alliance partners:
+   Points only), each table from the calendar year `from` until the next one. Default for every period of a year in
+   Settings (E.defaultPoints); a year's own periods are kept in MM.DEFAULT_RULES.pointsByYear only where they differ. */
+MM.POINTS_TABLES = [
+  { from: 2024, points: {
     continental:      { 'Economy': 20, 'Premium Economy': 20, 'Business': 40,  'First': 40 },
     intercontinental: { 'Economy': 60, 'Premium Economy': 80, 'Business': 200, 'First': 400 },
-  },
+  } },
+  // News of 11 Dec 2026: flights from 1 Jan 2027 earn 120 in Premium Economy (Lufthansa Group, LOT; intercontinental
+  // Star Alliance flights too). It doesn't say continental; the app keeps 20 there.
+  { from: 2027, points: {
+    continental:      { 'Economy': 20, 'Premium Economy': 20,  'Business': 40,  'First': 40 },
+    intercontinental: { 'Economy': 60, 'Premium Economy': 120, 'Business': 200, 'First': 400 },
+  } },
+];
+
+/* Default rules (Miles & More status programme since 2024). Editable in Settings. */
+MM.DEFAULT_RULES = {
+  // Points per segment by calendar year: { "2027": [{ from: "2027-01-01", points }, { from: "2027-05-30", points }] },
+  // each period until the day before the next one, the first from 1 January; only years that differ from
+  // MM.POINTS_TABLES (S.pointPeriods). Read with E.pointsTable.
+  pointsByYear: {},
   honClasses: ['Business', 'First'],            // HON Circle Points only in these cabins (LHG only)
   thresholds: {
     FTL: { p: 650,  qp: 325 },
