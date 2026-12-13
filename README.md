@@ -245,8 +245,9 @@ site to GitHub Pages.
 when it can't answer again (it fails, or the date is now outside your plan), rather than taking adsbdb's. A route
   adsbdb gave because AeroDataBox didn't know the flight is asked of AeroDataBox again by "Look up route" (and a
   flight's "↻ Refresh"), so it is replaced once AeroDataBox knows the flight. Changing a flight's number, operating
-  flight or date drops a looked-up route and looks it up again for the new ones, AeroDataBox first (a route typed by
-  hand stays); times that came from a former operating flight are dropped too. The key is saved with your settings, in the
+  flight or date looks its route up again for the new ones, AeroDataBox first: a looked-up route is replaced, or dropped
+  when none is found (a route typed by hand stays). Without an answer (e.g. offline) the route stays, and the dialog
+  says which number and date it was looked up for. Times that came from a former operating flight are dropped. The key is saved with your settings, in the
   browser and in the `.json`, so loading the file on another device brings it along: keep the file to yourself.
 - **Security**: the page runs only its own scripts and styles, and may connect only to adsbdb and the three
   AeroDataBox hosts (a Content-Security-Policy in `index.html`), so even text that slipped past escaping could neither

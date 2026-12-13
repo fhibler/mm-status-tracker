@@ -550,14 +550,23 @@
   /** A failure that repeats for every flight (A.lookup's failure), as a sentence: "AeroDataBox key rejected (HTTP 401) – …?" */
   const failureTxt = (fl) => `${fl.provider} ${fl.message}${/[.?!]$/.test(fl.message) ? '' : '.'}`;
   /**
+   * Whether route lookup lk (a flight's routeLookup) was for flight f's number, operating flight (asked first) and date:
+   * a looked-up route depends on all three.
+   */
+  const lookedUpFor = (lk, f) => {
+    const parsed = E.parseFlightNo(f.flightNo), op = E.operating(f);
+    return !!lk && !!parsed && lk.flightNo === parsed.iata && lk.date === f.date && (lk.operating || lk.via || '') === (op ? op.iata : '');
+  };
+  /**
    * The number whose times a flight shows or would get: the one that gave its times, else the one that gave its route
-   * (the operating flight, or the flight number when the operating flight gave none), else the one asked first.
+   * (the operating flight, or the flight number when the operating flight gave none) if it was looked up for the
+   * flight as it is, else the one asked first.
    */
   const timesNo = (f) => {
     const t = E.flightTimes(f), lk = f.routeLookup, op = E.operating(f);
     const own = (E.parseFlightNo(f.flightNo) || { iata: f.flightNo }).iata;   // a number from an edited .json may not parse
     if (t) return t.via || own;
-    if (lk && lk.status === 'ok') return lk.via || own;
+    if (lk && lk.status === 'ok' && lookedUpFor(lk, f)) return lk.via || own;
     return (op && op.iata) || own;
   };
   /** Refresh button of a folded-out flight (A.refreshTimes), disabled for A.refreshGap after the last request. */
@@ -1662,13 +1671,17 @@
         : r.via ? `<br>Route resolved for <b>${esc(r.via)}</b>, the operating flight.`
         : lk && lk.operating ? `<br>${esc(lk.operating)} (operating flight) gave no route, so it was resolved for <b>${esc(lk.flightNo)}</b>, your flight number.`
         : '';
+      // a route looked up for another number, operating flight or date, kept as the lookup for these gave no answer (e.g. offline)
+      const other = r.source !== 'manual' && isFlight(draft) && lk && lk.status === 'ok' && lk.flightNo && lk.date && !lookedUpFor(lk, draft)
+        ? `<br><b class="danger">Looked up for ${esc(lk.flightNo)}${lk.operating || lk.via ? ` (operating flight ${esc(lk.operating || lk.via)})` : ''} on ${esc(dateToField(lk.date))}.</b> Click "Look up route" for this flight.`
+        : '';
       const unknown = !r.origin.country || !r.destination.country;
       const key = state.settings.aerodataboxKey;
       /** What asks for the route of the flight's season (only for a route of another season, so lk is set). */
       const again = () => (A.isProvisional(lk, draft.date, undefined, key) ? 'Click "Look up route" for the route on your date.'
         : !key ? 'Add an AeroDataBox key in Settings to look up routes by date.'
         : lk.fetchedAt < draft.date ? 'Once that season has started, "Look up route" asks again.' : '');
-      info.innerHTML = `${name(r.origin)} → ${name(r.destination)}${km ? ` · ${num(km)} km` : ''} · <span class="muted">${src}</span>` + resolved +
+      info.innerHTML = `${name(r.origin)} → ${name(r.destination)}${km ? ` · ${num(km)} km` : ''} · <span class="muted">${src}</span>` + resolved + other +
         (unknown && isFlight(draft) ? '<br><b class="danger">Airport unknown – please choose the haul manually.</b>' : '') +
         (r.source === 'manual' || !isFlight(draft) ? ''
           : otherSeason(draft) ? `<br><b class="danger">This is the route of schedule season ${esc(A.lookupSeason(lk))}, your flight is in ${esc(E.iataSeason(draft.date))}.</b> Airlines fly some numbers on other routes per season – check your ticket and type the airports above if they differ. ${again()}`
@@ -1746,12 +1759,12 @@
   };
 
   /**
-   * After the operating flight changed: looks up the route when there is none (the change handler drops a looked-up
-   * one, as the operating flight is asked first), else (cached) the operating flight for the cross-check above.
+   * After the operating flight changed: looks up the route unless it was typed in (the operating flight is asked first),
+   * else (cached) the operating flight for the cross-check above.
    */
   const lookupOperating = async () => {
     const op = E.operating(draft), d = draft;
-    if (!hasRoute(draft.route) && E.parseFlightNo(draft.flightNo)) { await doLookup(false); return; }
+    if (needsLookup()) { await doLookup(false); return; }
     if (op && draft.date) await A.lookup(state, op.iata, draft.date);
     if (stale(d)) return;
     save();
@@ -1882,22 +1895,24 @@
     const parsed = E.parseFlightNo(draft.flightNo), op = E.operating(draft);
     if (!parsed) { toast('Enter a flight number like LH400'); return; }
     if (!draft.date) { if (force) toast('Enter the date first: the route is looked up for it'); return; }
-    const seq = ++lookupSeq, d = draft, before = draft.routeLookup;
-    draft.routeLookup = { status: 'loading' };
+    // the last lookup that answered, also while another one runs (that one is dropped: only the last counts)
+    const seq = ++lookupSeq, d = draft, cur = draft.routeLookup, before = cur && cur.status === 'loading' ? cur.before : cur;
+    draft.routeLookup = { status: 'loading', before };
     routeInfo();
     const res = await A.resolveRoute(state, parsed.iata, op && op.iata, draft.date, { force, route: draft.route });
     if (seq !== lookupSeq || stale(d)) return;
     const fl = res.entry.failure;   // repeats for every flight (blocked, key rejected, quota): no answer about this one
-    draft.routeLookup = fl && !res.route && before && before.status !== 'loading' ? before
+    const final = !!res.route || (!fl && A.settled(res.entry, state.settings.aerodataboxKey));
+    // without a final answer (e.g. offline) the flight keeps its route with the lookup it came from, and its times
+    draft.routeLookup = !final && hasRoute(draft.route) && before ? before
       : A.lookupInfo(res.entry, parsed.iata, res.via, op ? op.iata : undefined);
-    // a lookup that failed without a route (e.g. offline) keeps the times the flight had
-    if (res.route || !(fl || !A.settled(res.entry, state.settings.aerodataboxKey))) {
-      draft.times = A.timesFromCache(res.entry, draft.flightNo, draft.date, res.via, res.leg);
-    }
-    if (res.route) {   // without one, a route typed by hand stays
-      draft.route = res.route;
-      form.origin.value = res.route.origin.iata || '';
-      form.destination.value = res.route.destination.iata || '';
+    if (final) draft.times = A.timesFromCache(res.entry, draft.flightNo, draft.date, res.via, res.leg);
+    // a route typed in stays; one looked up for another number, operating flight or date goes when this one has none
+    const drop = !res.route && final && draft.route && draft.route.source !== 'manual' && !lookedUpFor(before, draft);
+    if (res.route || drop) {
+      const r = draft.route = res.route || null;
+      form.origin.value = r ? r.origin.iata || '' : '';
+      form.destination.value = r ? r.destination.iata || '' : '';
     }
     save();
     updatePreview();
@@ -1911,36 +1926,14 @@
     }
   };
 
-  /**
-   * Whether the draft's lookup (draft.routeLookup) was for its flight number, operating flight (asked first) and date: a
-   * looked-up route depends on all three.
-   */
-  const lookedUpForDraft = () => {
-    const lk = draft.routeLookup, parsed = E.parseFlightNo(draft.flightNo), op = E.operating(draft);
-    return !!lk && !!parsed && lk.flightNo === parsed.iata && lk.date === draft.date && (lk.operating || lk.via || '') === (op ? op.iata : '');
-  };
-  /**
-   * Drops a looked-up route that was looked up for another flight number, operating flight or date, so that the lookup
-   * for the new ones (AeroDataBox first) gives the route, and a route of the old ones doesn't stay when it gives none.
-   * Not while the number or the date is incomplete, nor a route typed in.
-   */
-  const dropOtherRoute = () => {
-    const lk = draft.routeLookup;
-    if (!draft.route || draft.route.source === 'manual' || !lk || !E.parseFlightNo(draft.flightNo) || !draft.date || lookedUpForDraft()) return;
-    draft.route = null; form.origin.value = ''; form.destination.value = '';
-  };
-  /** After the flight number or the date changed: looks up the route for them. */
+  /** Whether the draft's route is to be looked up: a flight's, unless typed in or looked up for its number, operating flight and date. */
+  const needsLookup = () => form.transport.value === 'flight' && !!E.parseFlightNo(form.flightNo.value)   // adsbdb only knows flights
+    && !(draft.route && (draft.route.source === 'manual' || lookedUpFor(draft.routeLookup, draft)));
+  /** After the flight number or the date changed, or back to Flight: looks up the route for them. */
   const lookupChanged = () => {
     readForm();
-    dropOtherRoute();
     updatePreview();
-    autoLookup();
-  };
-  /** Looks up the route unless it was typed in or is known for this flight number, operating flight and date. */
-  const autoLookup = () => {
-    if (form.transport.value !== 'flight' || !E.parseFlightNo(form.flightNo.value)) return;   // adsbdb only knows flights
-    if (draft.route && (draft.route.source === 'manual' || lookedUpForDraft())) return;
-    doLookup(false);
+    if (needsLookup()) doLookup(false);
   };
 
   const manualAirport = () => {
@@ -2088,10 +2081,9 @@
       const parsed = E.parseFlightNo(form.operatingFlightNo.value);
       if (parsed) form.operatingFlightNo.value = parsed.iata;
       readForm();
-      dropOtherRoute();
       lookupOperating();
     }
-    if (e.target.name === 'transport') autoLookup();   // back to Flight: look up the route if there is none yet
+    if (e.target.name === 'transport') lookupChanged();   // back to Flight: look up the route if there is none yet
     if (e.target.name === 'date') lookupChanged();     // routes are looked up per date
     if (e.target.name === 'bookingCode') {
       const k = E.bookingKey(form.bookingCode.value), booking = state.bookings[k];
@@ -2133,12 +2125,12 @@
     // failed must not block saving
     await (pendingLookup && pendingLookup.catch(() => {}));
     if (stale(d)) return;   // cancelled while waiting
-    if (isFlight(draft) && !draft.route && !lookedUpForDraft()) {
+    if (isFlight(draft) && !draft.route && !lookedUpFor(draft.routeLookup, draft)) {
       await doLookup(false);
       if (stale(d)) return;
     }
     const flight = structuredClone(draft);
-    if (flight.routeLookup && flight.routeLookup.status === 'loading') flight.routeLookup = null;
+    if (flight.routeLookup && flight.routeLookup.status === 'loading') flight.routeLookup = flight.routeLookup.before || null;
     if (!E.flightTimes(flight)) flight.times = null;   // looked up for another number or date
     S.saveFlight(state, flight, fareInfo().fare, readExpense());
     year = +flight.date.slice(0, 4);

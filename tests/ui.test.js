@@ -2,7 +2,8 @@
    Settings editor for points per segment, and route lookups in the flight dialog. The real index.html and js/ run in an
    iframe whose localStorage is an in-memory stand-in (the data this browser keeps for the app stays untouched) and whose
    fetch is stubbed. `assert` and `get` come from tests/browser.html. */
-let respond = () => { throw new Error('unexpected fetch'); };
+const unexpected = [];   // requests nothing stubbed: api.js turns a failed fetch into an answer, so they are counted
+let respond = (url) => { unexpected.push(url); throw new Error('unexpected fetch'); };
 /** The app in an iframe, started on `view` with the data that `data(MM)` gives. */
 const openApp = (data, view) => {
   const frame = document.createElement('iframe');
@@ -87,6 +88,7 @@ assert.strictEqual(saved(), '[{"from":"2027-01-01","points":{"continental":{"Eco
 el('[data-pts-reset]').click();
 assert.strictEqual(saved(), 'null');
 assert.strictEqual(`${shown()} | ${el('[data-pts="0.continental.Economy"]').value}`, 'defaults for 2027 | no reset | until 31 Dec 2027: 200 | 20');
+assert.strictEqual(unexpected.join(), '');
 frame.remove();
 
 /* ---------- flight dialog: the route is looked up again for a changed date, and "Look up route" asks AeroDataBox again ---------- */
@@ -109,14 +111,15 @@ frame.remove();
   // a stubbed AeroDataBox (`adb`: its flights, or a status) and adsbdb (nothing known); asked lists the requests
   const asked = [];
   let adb = 204;
-  respond = (url) => {
+  const online = (url) => {
     asked.push(url.includes('aerodatabox') ? `adb ${url.split('/').slice(-2).join(' ').split('?')[0]}` : `adsbdb ${url.split('/').pop()}`);
     const body = url.includes('aerodatabox') ? adb : null, status = typeof body === 'number' ? body : url.includes('aerodatabox') ? 200 : 404;
     return { ok: status === 200, status, json: async () => body };
   };
+  respond = online;
   assert.strictEqual(`${route()}:${/from adsbdb\.com/.test(info())}`, 'FRA→MUC:true');
 
-  // another date: the route of the old one is dropped and the new date is asked, AeroDataBox first
+  // another date is asked, AeroDataBox first; it has no route, so the old date's goes
   const setDate = (v) => ['input', 'change'].forEach(t => { form.date.value = v; form.date.dispatchEvent(new win.Event(t, { bubbles: true })); });
   setDate('2027/01/11');
   await until(() => /^Route not found/.test(info()));
@@ -126,6 +129,33 @@ frame.remove();
   setDate('2027/01/10');
   await until(() => route() === 'FRA→MUC');
   assert.strictEqual(`${route()}:${asked.length}`, 'FRA→MUC:3');
+
+  // another operating flight is asked first; it gives no route, so the flight number's (cached) stays
+  const setOperating = (v) => { form.operatingFlightNo.value = v; form.operatingFlightNo.dispatchEvent(new win.Event('change', { bubbles: true })); };
+  setOperating('lx 100');
+  await until(() => /LX100 \(operating flight\) gave no route/.test(info()));
+  assert.strictEqual(`${route()}|${asked.slice(3)}`, 'FRA→MUC|adb LX100 2027-01-10,adsbdb LX100,adsbdb SWR100');
+  setOperating('');
+  await until(() => /\(cached\)/.test(info()) && !/LX100/.test(info()));   // while looking up, the route shows without "(cached)"
+  assert.strictEqual(`${route()}:${asked.length}:${/LX100/.test(info())}`, 'FRA→MUC:6:false');
+  // offline on another date: no answer, so the route stays with the lookup it came from, which the dialog names
+  respond = () => { throw new TypeError('Failed to fetch'); };
+  setDate('2027/01/12');
+  await until(() => /Looked up for LH100 on 2027\/01\/10\./.test(info()));
+  assert.ok(/Looked up for LH100 on 2027\/01\/10\./.test(info()), info());
+  assert.ok(/blocked or unreachable/.test(doc.getElementById('toast').textContent), doc.getElementById('toast').textContent);
+  assert.strictEqual(route(), 'FRA→MUC');
+  // the same after changes in a row, each looked up before the one before answers
+  const named = () => /Looked up for LH100 on 2027\/01\/10\./.test(info());
+  setDate('2027/01/13');
+  setOperating('LX100');
+  await until(named);
+  assert.ok(named(), info());
+  setOperating('');
+  await until(named);
+  respond = online;
+  setDate('2027/01/10');   // that lookup's date again: nothing to look up
+  assert.strictEqual(`${route()}:${asked.length}:${/Looked up for/.test(info())}`, 'FRA→MUC:6:false');
 
   // "Look up route" asks AeroDataBox again, which now knows the flight: its route for the date replaces adsbdb's
   const adbAp = (iata) => ({ iata, name: iata, municipalityName: iata, countryCode: 'DE', location: { lat: 52, lon: 13 } });
