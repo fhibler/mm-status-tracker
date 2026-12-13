@@ -35,7 +35,7 @@ Miles & More status per calendar year (CY): Points, Qualifying Points (QP) and H
   shows what's missing to reach it, since its milestones apply once you do. Follows the "Planner" switch like the dashboard.
 - **Planner tab**: build a what-if scenario per calendar year on top of your forecast, saved in the `.json`:
   - **Extra segments**: a mix of rows like 2 × Business continental + 4 × Premium Economy intercontinental with a
-    Medium booster, Star Alliance flights (Points only) or trains, each with an estimated cost per segment. They have
+    Medium booster, Star Alliance flights (Points only) or trains (up to 999 per row), each with an estimated cost per segment. They have
     no dates, so they count on 31 December, and no longer once the year has ended.
   - **Upgrades & CO₂ compensation**, one table of your existing and planned flights:
     - **Upgrade** (planned flights only, a flown one can't be upgraded any more): try a paid upgrade (fixed price or
@@ -120,6 +120,9 @@ Miles & More status per calendar year (CY): Points, Qualifying Points (QP) and H
   With your Miles & More number set in Settings, the file is named `miles-and-more-<number>.json`.
 - **Light / dark mode** switch in the header (Light · System · Dark). System follows the OS setting.
   Your choice is remembered in this browser and is not saved in the `.json`. The layout is responsive.
+- **Unreadable saved data**: if the data in this browser can't be loaded (e.g. saved by a version too old), the app starts
+  empty and says so. A copy of the data is kept in localStorage under `mm-status-tracker:v1:unreadable`, since the
+  next change overwrites the saved data.
 
 ## Default rules (editable in Settings)
 
@@ -136,7 +139,8 @@ Points per segment are set per calendar year (pick the year at the top of the pa
 periods, which run from 1 January until the day before the next one starts, so they always cover the whole year. Add
 a period from a date (e.g. 30 May) to change the values from then on; it starts with the values it splits. The
 planner's extra segments earn by the period of 31 December. Only years that differ from the defaults are saved in
-the browser and the `.json`; a year set back to its defaults (also with "Reset <year> to defaults") is removed.
+the browser and the `.json`, each with all its values (so a later correction of that year's defaults doesn't change
+it); a year set back to its defaults (also with "Reset <year> to defaults") is removed.
 Files saved before 2027 support had one table for all years: one equal to the defaults is dropped, one that differs
 is kept as the own values of each year before 2027 that has flights.
 
@@ -234,7 +238,8 @@ site to GitHub Pages.
   date too far ahead is asked once it is within the range);
   switching the way or the key lets those dates be asked again. On RapidAPI, the free Basic plan has 400 units a month
   (about 200 lookups), at most 1 per second; it covers up to 365 days ahead. With a key
-  set, "Look up route" in the dialog replaces a route from another season. Changing a flight's date looks its route
+  set, "Look up route" in the dialog replaces a route from another season; a route AeroDataBox gave for the date stays
+when it can't answer again (it fails, or the date is now outside your plan), rather than taking adsbdb's. Changing a flight's date looks its route
   up again for the new date (a route typed by hand stays). The key is saved with your settings, in the
   browser and in the `.json`, so loading the file on another device brings it along: keep the file to yourself.
 - **Security**: the page runs only its own scripts and styles, and may connect only to adsbdb and the three

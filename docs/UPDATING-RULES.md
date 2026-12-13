@@ -110,6 +110,8 @@ differs from the default (drop this once the user's `.json` files have been re-s
 
 Points per segment are different: they are not stored unless the user changed them (`rules.pointsByYear` holds only
 years that differ from `MM.POINTS_TABLES`), so a new table in `MM.POINTS_TABLES` reaches existing data on its own.
+A year the user changed is stored whole, though (every period with all its values), so a correction to that year's
+table in `MM.POINTS_TABLES` does not reach it: tell the user to check that year in Settings, or to reset it there.
 
 1. Tell the user which value changed. They update it in Settings, or use "Reset rules to defaults" if they never
    changed the rules on purpose.
