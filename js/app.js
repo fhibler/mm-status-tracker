@@ -8,7 +8,7 @@
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
   let state, loadError = '';
-  try { state = S.load() || S.empty(); } catch (err) { state = S.empty(); loadError = err.message; }   // old data stays stored until the first change
+  try { state = S.load() || S.empty(); } catch (err) { state = S.empty(); loadError = err.message; }   // the first save overwrites it: S.load kept a copy
   let year = new Date().getFullYear();
   let view = 'dashboard';
   let withPlanner = false;   // dashboard and Extra Benefits incl. the Planner's scenarios (per browser, not part of the .json)
@@ -577,18 +577,23 @@
     unlockAt = at;
     unlockT = setTimeout(() => { unlockAt = Infinity; if (view === 'flights' && !dlg.open) render(); }, wait + 500);
   };
+  /**
+   * Flight f as the state holds it now (saving it in the dialog replaces the object), or undefined when it was deleted
+   * or its number or date changed meanwhile: a lookup that was running for it must not touch it then.
+   */
+  const current = (f) => state.flights.find(x => x.id === f.id && x.flightNo === f.flightNo && x.operatingFlightNo === f.operatingFlightNo && x.date === f.date);
   /** Asks AeroDataBox again for a flight's times (A.refreshTimes) and keeps the leg of its route. */
   const refreshTimes = async (f, b) => {
     b.disabled = true; b.textContent = '↻ Refreshing…';
     const st = state, no = timesNo(f);
     let msg, ms = 2600;
     try {
-      const { entry, note } = await A.refreshTimes(st, no, f.date);
-      if (!note && entry) {
-        const via = no !== E.parseFlightNo(f.flightNo).iata ? no : undefined, leg = A.legIndex(entry, f.route), route = A.routeFromCache(entry, leg);
-        A.applyLookup(f, { entry: { ...entry, fromCache: false }, route: route && via ? { ...route, via } : route, via, leg });
+      const { entry, note } = await A.refreshTimes(st, no, f.date), cur = current(f);
+      if (!note && entry && cur) {
+        const via = no !== E.parseFlightNo(cur.flightNo).iata ? no : undefined, leg = A.legIndex(entry, cur.route), route = A.routeFromCache(entry, leg);
+        A.applyLookup(cur, { entry: { ...entry, fromCache: false }, route: route && via ? { ...route, via } : route, via, leg });
       }
-      msg = note ? `AeroDataBox: ${note} – nothing changed` : f.times ? 'Times refreshed' : 'AeroDataBox has no times for this flight';
+      msg = note ? `AeroDataBox: ${note} – nothing changed` : !cur || cur.times ? 'Times refreshed' : 'AeroDataBox has no times for this flight';
     } catch (err) {   // a key rejected or a blocked request won't work after the wait either: that message stays
       msg = `AeroDataBox ${err.reason ? err.message : `failed (${err.message})`}${err.reason === 'auth' || err.reason === 'network' ? '' : ` – try again in ${A.refreshGap / 60000} minutes`}`;
       ms = A.repeats(err) ? 0 : 6000;
@@ -653,8 +658,9 @@
           const p = E.parseFlightNo(f.flightNo), op = E.operating(f);
           const res = await A.resolveRoute(st, p.iata, op && op.iata, f.date, { route: f.route });
           if (res.entry.failure) { stop = res.entry.failure; break; }
-          A.applyLookup(f, res);
-          if (f.times) { got++; expanded.add(f.id); } else if (!A.settled(res.entry, st.settings.aerodataboxKey)) failed++;
+          const cur = current(f);   // a flight deleted or changed meanwhile keeps nothing: the answer stays in the cache
+          if (cur) A.applyLookup(cur, res);
+          if (cur && cur.times) { got++; expanded.add(f.id); } else if (!A.settled(res.entry, st.settings.aerodataboxKey)) failed++;
           else { const w = A.whyNoTimes(res.entry.adbNote || A.outsidePlan(st.settings, f.date)); why[w] = (why[w] || 0) + 1; }
         } catch (err) {   // a flight that can't be done is counted, the others go on
           console.error(err);
@@ -970,7 +976,7 @@
     const mixRow = (r) => {
       const rail = r.kind === 'RAIL';
       return `<tr data-mix-id="${esc(r.id)}" class="static">
-        <td class="num"><input type="number" min="0" step="1" data-mix="count" value="${r.count}" aria-label="Number of segments" class="num-input narrow"></td>
+        <td class="num"><input type="number" min="0" step="1" data-mix="count" max="${S.MAX_MIX_COUNT}" value="${r.count}" aria-label="Number of segments" class="num-input narrow"></td>
         <td><select data-mix="kind" aria-label="Type">${opts(Object.keys(MM.MIX_KIND), r.kind, k => MM.MIX_KIND[k])}</select></td>
         <td><select data-mix="haul" aria-label="Haul" ${rail ? 'disabled' : ''}>${opts(['continental', 'intercontinental'], r.haul, h => HAUL_LABEL[h])}</select></td>
         <td><select data-mix="cls" aria-label="Cabin">${opts(rail ? Object.keys(MM.RAIL_CLASSES) : E.cabins(r.haul, r.kind), r.cls)}</select></td>
@@ -1107,7 +1113,8 @@
       $$('[data-mix]', tr).forEach(inp => {
         const k = inp.dataset.mix;
         inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => {
-          row[k] = k === 'count' ? Math.max(0, Math.round(+inp.value || 0)) : k === 'cost' ? E.parseAmount(inp.value) : inp.value;
+          row[k] = k === 'count' ? S.mixCount(inp.value) : k === 'cost' ? E.parseAmount(inp.value) : inp.value;
+          if (k === 'count' && +inp.value > S.MAX_MIX_COUNT) inp.value = row.count;   // capped: show it
           if (k === 'kind' || k === 'haul') {   // trains: continental, Economy or Business, no booster; LHG continental: Economy or Business
             S.fitMixRow(row);
             save(); renderPlanner(); return;
@@ -1374,10 +1381,10 @@
       <div class="period"><div class="muted">HON Circle Points (Lufthansa Group, all periods) in</div>
         <div class="grid">${MM.CLASSES.map(c => `<label class="check"><input type="checkbox" data-hon="${c}" ${r.honClasses.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></div>
       <p class="hint">Each period runs until the day before the next one starts, so together they cover ${year}. A flight earns by the
-        period of its date, the planner's extra segments by 31 December. Only values that differ from the defaults are saved.${others.length ? `
+        period of its date, the planner's extra segments by 31 December. Only years whose values differ from the defaults are saved, with all their values.${others.length ? `
         Own values also in ${others.join(', ')} (pick the year at the top).` : ''} Star Alliance partners earn Points only (no QP / HON).
         Other airlines earn nothing.</p>
-      ${r.pointsByYear[year] ? `<div class="btn-row"><button class="btn" data-pts-reset>Reset ${year} to defaults</button></div>` : ''}`;
+      <div class="btn-row"><button class="btn" data-pts-reset ${r.pointsByYear[year] ? '' : 'hidden'}>Reset ${year} to defaults</button></div>`;
     const store = (msg) => { S.setPointPeriods(r, year, ps); save(); renderPoints(); toast(msg); };
     /** The date of a start field if a period can start on it: in the year, after 1 January, not the start of another one. */
     const startOn = (input, self) => {
@@ -1387,12 +1394,13 @@
       return null;
     };
     const byStart = () => ps.sort((a, b) => a.from.localeCompare(b.from));
+    const reset = $('[data-pts-reset]', host);
     $$('[data-pts]', host).forEach(inp => inp.addEventListener('change', () => {
       const [i, h, c] = inp.dataset.pts.split('.'), t = ps[+i].points[h];
       t[c] = Math.max(0, Math.round(+inp.value) || 0);
       inp.value = t[c];
       S.setPointPeriods(r, year, ps);
-      save(); $('#ptsState', host).textContent = stateTxt(); toast('Points per segment updated');
+      save(); $('#ptsState', host).textContent = stateTxt(); reset.hidden = !r.pointsByYear[year]; toast('Points per segment updated');
     }));
     $$('[data-pts-from]', host).forEach(inp => {
       const i = +inp.dataset.ptsFrom;
@@ -1420,8 +1428,7 @@
       ps.splice(+b.dataset.ptsRemove, 1);
       store('Period removed');
     }));
-    const reset = $('[data-pts-reset]', host);
-    if (reset) reset.addEventListener('click', () => { ptsDraft = null; S.setPointPeriods(r, year, null); save(); renderPoints(); toast(`Points per segment ${year}: defaults`); });
+    reset.addEventListener('click', () => { ptsDraft = null; S.setPointPeriods(r, year, null); save(); renderPoints(); toast(`Points per segment ${year}: defaults`); });
     $$('[data-hon]', host).forEach(cb => cb.addEventListener('change', () => {
       const set = new Set(r.honClasses);
       cb.checked ? set.add(cb.dataset.hon) : set.delete(cb.dataset.hon);
@@ -1895,7 +1902,7 @@
     save();
     updatePreview();
     if (fl) toast(`${failureTxt(fl)}${!res.route ? '' : res.entry.fromCache ? ' The saved route stays.' : ' Route from adsbdb.'}`, 8000);
-    else if (res.entry.adbFailed) toast(`AeroDataBox failed (${res.entry.adbFailed}) – the saved route stays`, 6000);
+    else if (res.entry.adbFailed) toast(`AeroDataBox: ${res.entry.adbFailed} – the saved route stays`, 6000);
     else if (force && !res.entry.fromCache) {
       const e = res.entry, adb = e.adbError ? `AeroDataBox failed (${e.adbError})` : e.adbNote ? `AeroDataBox: ${e.adbNote}` : '';
       const of = op && res.route ? ` of ${res.resolved}` : '';   // a codeshare: which number gave the route
@@ -2109,7 +2116,9 @@
       if (cost && !E.isPlanned(draft) && !form.paidOn.value.trim()) { toast('Please enter when the booking was paid, as YYYY/MM/DD'); form.paidOn.focus(); return; }
     }
     const d = draft;
-    await pendingLookup;   // e.g. started by leaving the flight number field: its answer saves a second request
+    // a lookup still running (e.g. started by leaving the flight number field): its answer saves a second request; one that
+    // failed must not block saving
+    await (pendingLookup && pendingLookup.catch(() => {}));
     if (stale(d)) return;   // cancelled while waiting
     const lk = draft.routeLookup;
     if (isFlight(draft) && !draft.route && !(lk && lk.flightNo === draft.flightNo && lk.date === draft.date)) {
@@ -2222,5 +2231,5 @@
   let startView = 'dashboard';
   try { startView = localStorage.getItem('mm-status-tracker:view') || 'dashboard'; } catch { /* ignore */ }
   setView($$('.tabs [data-view]').some(b => b.dataset.view === startView) ? startView : 'dashboard');
-  if (loadError) toast(`${loadError} Load a saved .json file instead.`, 10000);
+  if (loadError) toast(`${loadError} A copy of it is kept in this browser (${S.UNREADABLE_KEY}). Load a saved .json file instead.`, 10000);
 })();

@@ -336,6 +336,9 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   b = benefits({ flights: segs([...sen2024, '2026-02-01', '2026-02-02', '2026-02-03', '2026-02-04']) });
   assert.strictEqual(`${b.SEN.held.actual}:${b.FTL.held.actual}:${at(b.FTL, 0, 'actual')}:${at(b.FTL, 1, 'actual')}`, 'true:true:2026-03-01 status from March:2026-03-01 status from March');
   assert.strictEqual(`${periods(b.SEN)} | ${periods(b.FTL)}`, '2026-01-01..2026-02-28 | 2026-03-01..');
+  // … and a flight on 1 March that earns Senator again: Frequent Traveller is held that day only, Senator all year
+  b = benefits({ flights: segs([...sen2024, ...Array.from({ length: 9 }, (_, i) => `2026-02-0${i + 1}`), '2026-03-01']) });
+  assert.strictEqual(`${periods(b.SEN)} | ${periods(b.FTL)}`, '2026-01-01.. | 2026-03-01..2026-03-01');
   // the same before March, with nothing planned: FTL is held from March without planned flights, its milestones are only forecast
   b = benefits({ flights: segs([...sen2024, '2026-02-01', '2026-02-02', '2026-02-03', '2026-02-04']) }, 2026, '2026-02-10');
   assert.strictEqual(`${b.FTL.held.actual}:${at(b.FTL, 0, 'actual')}:${at(b.FTL, 0, 'forecast')}`, 'true:-:2026-03-01 status from March');
@@ -744,9 +747,9 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
 
 /* ---------- store: normalize, parse, file name ---------- */
 {
-  // saved rules are taken value by value; non-numbers and unknown keys are ignored (no migrations: a stored 300 stays 300)
-  const ru = state({ settings: { rules: { co2: { small: { p: 7 } }, thresholds: { FTL: { p: '700', qp: 'x' } }, honClasses: ['First', 'Bogus'], extra: 1 } } }).settings.rules;
-  assert.strictEqual(`${ru.co2.small.p},${ru.co2.small.qp},${ru.thresholds.FTL.p},${ru.thresholds.FTL.qp}`, '7,5,700,325');
+  // saved rules are taken value by value; non-numbers and unknown keys are ignored, negative values are 0 (no migrations: a stored 300 stays 300)
+  const ru = state({ settings: { rules: { co2: { small: { p: 7 } }, thresholds: { FTL: { p: '700', qp: 'x' } }, railCaps: { FTL: -100 }, honClasses: ['First', 'Bogus'], extra: 1 } } }).settings.rules;
+  assert.strictEqual(`${ru.co2.small.p},${ru.co2.small.qp},${ru.thresholds.FTL.p},${ru.thresholds.FTL.qp},${ru.railCaps.FTL}`, '7,5,700,325,0');   // never below 0
   assert.strictEqual(`${ru.honClasses.join('+')}:${'extra' in ru}`, 'First:false');
   // points per segment: only years that differ from the default are kept, so the default is never saved
   {
@@ -756,8 +759,8 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     assert.strictEqual(`${Object.keys(keep)}:${keep[2027].map(p => `${p.from}:${p.points.continental.Economy}`)}`, '2027:2027-01-01:20,2027-05-30:25');
     assert.strictEqual(JSON.stringify(S.empty().settings.rules.pointsByYear), '{}');
     // older data had one table for all years (rules.points): equal to the default it is dropped; one that differs
-    // becomes the own table of each year with flights before 2027 (a year's own periods win)
-    const flights = ['2025-05-01', '2026-05-01', '2026-08-01', '2027-05-01'].map(date => S.newFlight(date));
+    // becomes the own table of each year with flights before 2027 (a year's own periods win; not 1999, which the app doesn't accept)
+    const flights = ['1999-05-01', '2025-05-01', '2026-05-01', '2026-08-01', '2027-05-01'].map(date => S.newFlight(date));
     const legacy = (points, more) => pby({ points, ...more }, flights);
     assert.strictEqual(JSON.stringify(legacy(MM.POINTS_TABLES[0].points)), '{}');
     assert.strictEqual('points' in state({ settings: { rules: { points: MM.POINTS_TABLES[0].points } } }).settings.rules, false);
@@ -777,10 +780,10 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
       { id: 'ok-1', date: '2026-03-01' }, { date: 'yesterday' }, { date: '2026-02-30' }],
     adjustments: [{ date: '2026-13' }, { date: '2026-04-01', p: 5 }], stays: [{ nights: 2 }],
     apiCache: rawCache,
-    plans: { 2025: { co2: { 'ok-1': { level: 'small', cost: 5 } }, mix: [{ count: '2', kind: 'X' }, { id: 'm', kind: 'RAIL', cls: 'First', co2Level: 'large' }, { id: 'm' }] } },   // what-if for a 2026 flight in 2025
+    plans: { 2025: { co2: { 'ok-1': { level: 'small', cost: 5 } }, mix: [{ count: '2', kind: 'X' }, { count: 1e9 }, { id: 'm', kind: 'RAIL', cls: 'First', co2Level: 'large' }, { id: 'm' }] } },   // what-if for a 2026 flight in 2025
   });
   assert.ok(/^[\w-]+$/.test(st.flights[0].id) && st.flights[0].id !== 'x"><b>');
-  assert.ok(st.flights[2].id !== 'ok-1' && st.plans['2025'].mix[2].id !== 'm');
+  assert.ok(st.flights[2].id !== 'ok-1' && st.plans['2025'].mix[3].id !== 'm');
   // so are names every object has: "constructor" would read Object as a what-if of an empty plan
   const named = state({ flights: ['__proto__', 'constructor'].map(id => lhBiz({ id })) }).flights;
   assert.strictEqual(named.map(f => `${f.id in Object.prototype}:${E.co2WhatIf(f, S.newPlan(), TODAY)}`).join(), 'false:null,false:null');
@@ -791,7 +794,8 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual(`${st.flights[1].route}:${st.flights[1].routeLookup}`, 'null:null');   // a route without airports, a lookup with a number for a date
   const mix = st.plans['2025'].mix;
   assert.strictEqual(`${Object.keys(st.plans['2025'].co2).length}:${mix[0].count}:${mix[0].kind}`, '0:2:LHG');
-  assert.strictEqual(`${mix[1].cls}:${mix[1].co2Level}`, 'Business:none');   // trains: 1st class at most, no booster
+  assert.strictEqual(`${mix[2].cls}:${mix[2].co2Level}`, 'Business:none');   // trains: 1st class at most, no booster
+  assert.strictEqual(mix[1].count, S.MAX_MIX_COUNT);   // the Planner switch makes a flight of each extra segment
   // as the dialog saves them: trains in 2nd or 1st class without upgrades or overrides, and a CO₂ cost only with a booster on a flight
   const fx = state({ flights: [{ date: '2026-01-01', transport: 'rail', bookedClass: 'First', upgradeClass: 'First', upgradeType: 'bid', upgradeCost: 50,
     earnClassOverride: 'First', co2Level: 'large', co2Cost: 9 }, { date: '2026-01-01', co2Level: 'none', co2Cost: 9 }, { date: '2026-01-01', co2Level: 'small', co2Cost: 9 }] }).flights;
@@ -836,6 +840,13 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.throws(() => S.parse(JSON.stringify({ format: 'mm-status-tracker', version: 1, flights: [] })), /older version/);
   assert.throws(() => S.parse(JSON.stringify({ format: 'other', version: 2 })), /Not a Miles/);
   assert.throws(() => S.parse(JSON.stringify({ version: 2 })), /Not a Miles/);
+  // saved data the app can't read is copied aside, since the first save overwrites it
+  const stored = { 'mm-status-tracker:v1': JSON.stringify({ format: 'mm-status-tracker', version: 1 }) };
+  const storage = { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } };
+  assert.throws(() => S.load(storage), /older version/);
+  assert.strictEqual(stored[S.UNREADABLE_KEY], stored['mm-status-tracker:v1']);
+  stored['mm-status-tracker:v1'] = JSON.stringify(S.empty());
+  assert.strictEqual(`${S.load(storage).flights.length}:${S.load({ getItem: () => null })}`, '0:null');
   // a saved file loads back unchanged: demo data plus stays, a scenario, starting status, number and AeroDataBox key
   const rich = S.demo(), f0 = rich.flights.find(f => E.canBoost(f) && !E.hasBooster(f));   // a what-if needs a flight without a booster
   Object.assign(rich.settings, { startStatus: { status: 'SEN', year: 2025 }, memberNumber: '992000123456789', aerodataboxKey: 'ab12cd34', aerodataboxVia: 'apimarket' });
@@ -885,6 +896,8 @@ async function apiTests() {
   assert.strictEqual(`${res.fromCache}:${calls.length}`, 'true:2');               // cached: no new request
   assert.strictEqual(A.airport(st, 'JFK').country, 'US');                         // airports from cached routes ...
   assert.strictEqual(A.airport(st, 'AUS').city, 'Austin');                        // ... or from the airport table
+  respond = () => reply(200, { response: { flightroute: { callsign: 'LH9' } } });
+  assert.strictEqual((await A.lookup(st, 'LH9', D, at)).status, 'notfound');         // a route needs both airports
   respond = () => reply(429, null);
   assert.strictEqual((await A.lookup(st, 'LH400', D, at)).status, 'error');       // rate limit: not cached as "not found"
   respond = () => reply(404, { response: 'unknown callsign' });
@@ -1060,6 +1073,13 @@ async function apiTests() {
   const keptAdb = await A.lookup(s3, 'LH1971', '2026-11-17', { ...k, force: true });
   assert.strictEqual(`${keptAdb.provider}:${keptAdb.fromCache}:${keptAdb.failure.reason}:${keptAdb.adbFailed}:${calls.length}:${A.cached(s3, 'LH1971', '2026-11-17').provider}`,
     'aerodatabox:true:quota:quota or rate limit reached (HTTP 429):1:aerodatabox');
+  // … also when AeroDataBox gives no route, e.g. a date that is now outside the plan's range (not asked)
+  s3.settings.aerodataboxLimits.rapidapi = { pastDays: 1 };
+  calls.length = 0;
+  const outside = await A.lookup(s3, 'LH1971', '2026-11-17', { now: new Date('2026-11-20T10:00:00Z'), force: true });
+  assert.strictEqual(`${outside.provider}:${outside.adbFailed}:${calls.length}:${A.cached(s3, 'LH1971', '2026-11-17').provider}`,
+    'aerodatabox:older than your AeroDataBox plan allows (1 days):0:aerodatabox');
+  s3.settings.aerodataboxLimits = {};
   respond = viaRapid;
   // an adsbdb answer from another season is asked again as soon as a key is set
   adb = () => reply(200, [adbFlight]);

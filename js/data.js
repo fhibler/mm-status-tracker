@@ -139,7 +139,7 @@ MM.CO2_PRICE = {
 
 /* Points / Qualifying Points per segment on Lufthansa Group airlines (same value for P and QP; Star Alliance partners:
    Points only), each table from the calendar year `from` until the next one. Default for every period of a year in
-   Settings (E.defaultPoints); a year's own periods are kept in MM.DEFAULT_RULES.pointsByYear only where they differ. */
+   Settings (E.defaultPoints); a year's own periods are kept in the rules' pointsByYear only where they differ. */
 MM.POINTS_TABLES = [
   { from: 2024, points: {
     continental:      { 'Economy': 20, 'Premium Economy': 20, 'Business': 40,  'First': 40 },

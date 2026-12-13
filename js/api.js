@@ -280,7 +280,8 @@
    * quota) is no answer about the flight, so an 'error' from it is not cached, and the earlier answer stays; the lookup
    * returns it as `failure` ({ provider, reason, message }; AeroDataBox's too when adsbdb answered), so a run over many
    * flights can stop. A forced lookup that fails keeps the earlier answer in the cache, and one where AeroDataBox fails
-   * returns its earlier answer (date-exact, unlike adsbdb's) without asking adsbdb, with `adbFailed` saying why.
+   * or gives no route (e.g. a date outside the plan's range) returns its earlier AeroDataBox answer (date-exact, unlike
+   * adsbdb's) without asking adsbdb, with `adbFailed` saying why.
    * `now` (the clock) is for tests.
    */
   A.lookup = async (state, iataFlightNo, date, { force = false, now = new Date() } = {}) => {
@@ -309,7 +310,10 @@
       } catch (err) {
         entry.adbError = String(err && err.message || err);
         adbFailure = failed('AeroDataBox', err);
-        if (cached && cached.status === 'ok' && cached.provider === 'aerodatabox') return { ...cached, fromCache: true, failure: adbFailure, adbFailed: entry.adbError };
+      }
+      // a forced lookup that gets no route from AeroDataBox keeps its earlier, date-exact answer: adsbdb's is not
+      if (!entry.status && cached && cached.status === 'ok' && cached.provider === 'aerodatabox') {
+        return { ...cached, fromCache: true, failure: adbFailure, adbFailed: entry.adbError || entry.adbNote };
       }
     }
     let adsbdbFailure;
@@ -321,7 +325,8 @@
           if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
           const json = await res.json().catch(() => null);
           entry.response = json ? json.response : null;
-          entry.status = json && json.response && json.response.flightroute ? 'ok' : 'notfound';
+          const fr = json && json.response && json.response.flightroute;
+          entry.status = fr && fr.origin && fr.destination ? 'ok' : 'notfound';   // a route has both airports (S.normalize)
           if (entry.status === 'ok') break;
         }
       } catch (err) {

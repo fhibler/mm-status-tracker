@@ -455,8 +455,8 @@
    * h.events twice: flown only up to today (actual) and incl. plan (forecast).
    * Returns per status { key, unit, total: { actual, forecast }, held: { actual, forecast } (held in the year, with
    * flown items only or incl. plan), periods: [{ from, to }] (when it is held in the forecast; to = its last day, null
-   * = to the end of the year), milestones: [{ …milestone, actual, forecast }] } with actual / forecast = { date, by }
-   * or null.
+   * = to the end of the year; a status passed through on one day holds for that day), milestones: [{ …milestone,
+   * actual, forecast }] } with actual / forecast = { date, by } or null.
    */
   E.extraBenefits = (state, h, today = E.todayISO()) => {
     const rules = state.settings.rules, march = `${h.year}-03-01`, stmt = E.statementStatus(state, h.year);
@@ -468,8 +468,11 @@
       const check = (date, by) => {
         const s = best(best(date < march ? early : h.carriedIn, stmt), E.status(t, rules)), b = MM.EXTRA_BENEFITS[s];
         if (s !== held) {
-          if (held) periods[held][periods[held].length - 1].to = E.dayBefore(date);
-          (periods[s] = periods[s] || []).push({ from: date, to: null });
+          // the status held until now ends the day before, or on this day when it only began today (a second change on one day)
+          if (held) { const p = periods[held][periods[held].length - 1]; p.to = p.from === date ? date : E.dayBefore(date); }
+          const own = (periods[s] = periods[s] || []), last = own[own.length - 1];
+          if (last && last.to >= E.dayBefore(date)) last.to = null;   // held again without a gap: one period
+          else own.push({ from: date, to: null });
           held = s;
         }
         if (date > until || !b) return;

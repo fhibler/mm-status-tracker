@@ -228,17 +228,20 @@
   /** Calendar years the app accepts, e.g. for the starting status. */
   S.validYear = (y) => Number.isInteger(y) && y >= 2000 && y <= 2100;
 
-  /** Saved rules over the defaults, value by value: only numbers are taken (no NaN from partial files), unknown keys are dropped. */
+  /**
+   * Saved rules over the defaults, value by value: only numbers ≥ 0 are taken (no NaN from partial files, no negative
+   * caps or thresholds, as Settings allows none), unknown keys are dropped.
+   */
   const mergeRules = (d, r) => Object.fromEntries(Object.entries(d).map(([k, v]) => {
     const x = isObj(r) ? r[k] : undefined;
     if (Array.isArray(v)) return [k, Array.isArray(x) ? MM.CLASSES.filter(c => x.includes(c)) : v];   // honClasses
     if (isObj(v)) return [k, mergeRules(v, x)];
-    return [k, x !== null && x !== '' && Number.isFinite(+x) ? +x : v];
+    return [k, x !== null && x !== '' && Number.isFinite(+x) ? Math.max(0, +x) : v];
   }));
 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /**
-   * The periods of points per segment of calendar year `year` (MM.DEFAULT_RULES.pointsByYear) made valid: inside the
+   * The periods of points per segment of calendar year `year` (rules.pointsByYear) made valid: inside the
    * year, sorted by start, one per start date, the first from 1 January (so they cover the whole year), the values over
    * the year's default (E.defaultPoints, like mergeRules), and neighbours with the same values joined. null when that is
    * the default all year, which is not saved.
@@ -275,11 +278,16 @@
     }
     if (isObj(rules) && isObj(rules.points)) {
       for (const y of new Set(flights.map(f => +f.date.slice(0, 4)))) {
-        if (E.defaultPoints(y) === MM.POINTS_TABLES[0].points) add(y, [{ from: `${y}-01-01`, points: rules.points }]);
+        if (S.validYear(y) && E.defaultPoints(y) === MM.POINTS_TABLES[0].points) add(y, [{ from: `${y}-01-01`, points: rules.points }]);
       }
     }
     return out;
   };
+
+  /** Most extra segments of one row of a plan's mix: the Planner switch makes a flight of each (E.withPlans). */
+  S.MAX_MIX_COUNT = 999;   // "Fill the gap" can ask for 150 (HON Circle in continental Business)
+  /** A mix row's count as typed or saved: a whole number from 0 to S.MAX_MIX_COUNT. */
+  S.mixCount = (v) => Math.min(S.MAX_MIX_COUNT, Math.max(0, Math.round(+v || 0)));
 
   const normalizePlans = (raw) => {
     const out = {};
@@ -293,7 +301,7 @@
       const upgrade = whatIfs(p.upgrade, MM.CLASSES, 'cls');
       const safeId = safeIds();
       const mix = (Array.isArray(p.mix) ? p.mix : []).filter(isObj).map(r => S.fitMixRow(S.newMixRow({
-        id: safeId(r.id), count: Math.max(0, Math.round(+r.count || 0)),
+        id: safeId(r.id), count: S.mixCount(r.count),
         kind: Object.keys(MM.MIX_KIND).includes(r.kind) ? r.kind : 'LHG',
         haul: r.haul === 'intercontinental' ? 'intercontinental' : 'continental',
         cls: MM.CLASSES.includes(r.cls) ? r.cls : 'Economy',
@@ -346,11 +354,21 @@
     return S.normalize(raw);
   };
 
-  /** Data saved in this browser, or null. Throws like S.parse for old or broken data. */
-  S.load = () => {
+  /** Where S.load keeps a copy of saved data it can't read, which the next save would overwrite. */
+  S.UNREADABLE_KEY = `${LS_KEY}:unreadable`;
+  /**
+   * Data saved in this browser, or null. Throws like S.parse for old or broken data, after copying it to
+   * S.UNREADABLE_KEY. `storage` (localStorage) is for tests.
+   */
+  S.load = (storage) => {
     let txt = null;
-    try { txt = localStorage.getItem(LS_KEY); } catch { /* storage blocked */ }
-    return txt ? S.parse(txt) : null;
+    try { txt = (storage || localStorage).getItem(LS_KEY); } catch { /* storage blocked */ }
+    try {
+      return txt ? S.parse(txt) : null;
+    } catch (err) {
+      try { (storage || localStorage).setItem(S.UNREADABLE_KEY, txt); } catch { /* storage full or blocked */ }
+      throw err;
+    }
   };
   /** Saves to localStorage; false when that isn't possible (storage full, or blocked in private mode). */
   S.persist = (state) => {
