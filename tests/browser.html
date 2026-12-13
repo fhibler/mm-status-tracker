@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Engine tests (browser)</title>
+  <title>Tests (browser)</title>
   <style>
     body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; }
     #result { font-size: 18px; font-weight: 700; }
@@ -11,11 +11,13 @@
   </style>
 </head>
 <body>
-  <h1>Engine tests</h1>
+  <h1>Tests</h1>
   <p>Runs <code>tests/engine.test.js</code> without Node: <code>vm</code> contexts are iframes (separate realms, like Node),
     and <code>assert</code> offers the few functions the tests use. Serve the project root
     (<code>tools/serve.ps1</code>) and open <code>/tests/browser.html</code>. CI runs the same file with Node. The iframes
-    have every browser global: one the scripts newly use must also be added to <code>ctx</code> in the test file, or CI fails.</p>
+    have every browser global: one the scripts newly use must also be added to <code>ctx</code> in the test file, or CI fails.
+    Then <code>tests/ui.test.js</code> drives the Settings editor for points per segment in the real page; it needs a DOM,
+    so it runs only here, not in CI.</p>
   <p id="result">Running…</p>
   <pre id="log"></pre>
   <script>
@@ -61,6 +63,8 @@
       new Promise((resolve) => {
         new Function('require', '__dirname', 'console', 'module', get('tests/engine.test.js'))(require, 'tests', { log: (m) => log.push(m) }, module);
         resolve(module.exports);   // the test file exports a promise for its async part
+      }).then(() => {
+        new Function('assert', 'get', get('tests/ui.test.js'))(assert, get);   // needs a DOM: browser only
       }).then(() => {
         result.textContent = 'PASS';
         result.className = 'pass';

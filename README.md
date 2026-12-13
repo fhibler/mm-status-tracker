@@ -189,7 +189,9 @@ node tests/engine.test.js
 ```
 
 The tests expect `js/airports.js`, so build it first (see above). Without Node, serve the folder and open
-http://localhost:8765/tests/browser.html to run the same tests in the browser.
+http://localhost:8765/tests/browser.html to run the same tests in the browser. That page also runs
+`tests/ui.test.js`, which drives the Settings editor for points per segment in the real page (it needs a DOM, so CI
+doesn't run it).
 
 To update airline or points rules, follow [docs/UPDATING-RULES.md](docs/UPDATING-RULES.md).
 
