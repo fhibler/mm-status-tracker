@@ -1381,7 +1381,7 @@
       <div class="period"><div class="muted">HON Circle Points (Lufthansa Group, all periods) in</div>
         <div class="grid">${MM.CLASSES.map(c => `<label class="check"><input type="checkbox" data-hon="${c}" ${r.honClasses.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></div>
       <p class="hint">Each period runs until the day before the next one starts, so together they cover ${year}. A flight earns by the
-        period of its date, the planner's extra segments by 31 December. Only years whose values differ from the defaults are saved, with all their values.${others.length ? `
+        period of its date, the planner's extra segments by 31 December. Only values that differ from the defaults are saved, so a later correction of the defaults reaches all others.${others.length ? `
         Own values also in ${others.join(', ')} (pick the year at the top).` : ''} Star Alliance partners earn Points only (no QP / HON).
         Other airlines earn nothing.</p>
       <div class="btn-row"><button class="btn" data-pts-reset ${r.pointsByYear[year] ? '' : 'hidden'}>Reset ${year} to defaults</button></div>`;

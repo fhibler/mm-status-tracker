@@ -138,9 +138,10 @@ HON Circle Points are earned only in Business and First.
 Points per segment are set per calendar year (pick the year at the top of the page): Settings shows the year's
 periods, which run from 1 January until the day before the next one starts, so they always cover the whole year. Add
 a period from a date (e.g. 30 May) to change the values from then on; it starts with the values it splits. The
-planner's extra segments earn by the period of 31 December. Only years that differ from the defaults are saved in
-the browser and the `.json`, each with all its values (so a later correction of that year's defaults doesn't change
-it); a year set back to its defaults (also with "Reset <year> to defaults") is removed.
+planner's extra segments earn by the period of 31 December. Only the values that differ from the defaults are saved in
+the browser and the `.json`, each with its period; every other value is the default of its year, so a later correction
+of the defaults reaches it (a value equal to the default follows it too). A year set back to its defaults (also with
+"Reset <year> to defaults") is removed. Data saved with all the values of a year keeps only those that differ.
 Files saved before 2027 support had one table for all years: one equal to the defaults is dropped, one that differs
 is kept as the own values of each year before 2027 that has flights.
 

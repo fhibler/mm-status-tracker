@@ -172,8 +172,15 @@
   /* ---------- points per segment by flight date ---------- */
   /** The default points table of calendar year `year` (MM.POINTS_TABLES; before the first one, the first). */
   E.defaultPoints = (year) => (MM.POINTS_TABLES.filter(t => t.from <= year).pop() || MM.POINTS_TABLES[0]).points;
-  /** The periods of points per segment of a calendar year: its own (rules.pointsByYear), else the default all year. */
-  E.pointPeriods = (rules, year) => rules.pointsByYear[year] || [{ from: `${year}-01-01`, points: E.defaultPoints(year) }];
+  /**
+   * The periods of points per segment of a calendar year with all their values: its own (rules.pointsByYear, which
+   * keeps only the values that differ) over the year's default, else the default all year.
+   */
+  E.pointPeriods = (rules, year) => {
+    const def = E.defaultPoints(year), own = rules.pointsByYear[year];
+    if (!own) return [{ from: `${year}-01-01`, points: def }];
+    return own.map(p => ({ from: p.from, points: Object.fromEntries(Object.keys(def).map(h => [h, { ...def[h], ...p.points[h] }])) }));
+  };
   /** Last day of period i: the day before the next period starts, else 31 December. */
   E.periodEnd = (periods, i) => (i + 1 < periods.length ? E.dayBefore(periods[i + 1].from) : `${periods[i].from.slice(0, 4)}-12-31`);
   /** The points table ({ continental, intercontinental } per cabin) that applies on `date`. */

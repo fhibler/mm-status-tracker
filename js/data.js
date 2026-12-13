@@ -139,7 +139,7 @@ MM.CO2_PRICE = {
 
 /* Points / Qualifying Points per segment on Lufthansa Group airlines (same value for P and QP; Star Alliance partners:
    Points only), each table from the calendar year `from` until the next one. Default for every period of a year in
-   Settings (E.defaultPoints); a year's own periods are kept in the rules' pointsByYear only where they differ. */
+   Settings (E.defaultPoints); a year's own periods in the rules' pointsByYear keep only the values that differ. */
 MM.POINTS_TABLES = [
   { from: 2024, points: {
     continental:      { 'Economy': 20, 'Premium Economy': 20, 'Business': 40,  'First': 40 },
@@ -155,9 +155,10 @@ MM.POINTS_TABLES = [
 
 /* Default rules (Miles & More status programme since 2024). Editable in Settings. */
 MM.DEFAULT_RULES = {
-  // Points per segment by calendar year: { "2027": [{ from: "2027-01-01", points }, { from: "2027-05-30", points }] },
-  // each period until the day before the next one, the first from 1 January; only years that differ from
-  // MM.POINTS_TABLES (S.pointPeriods). Read with E.pointsTable.
+  // Points per segment by calendar year: { "2027": [{ from: "2027-01-01", points: {} }, { from: "2027-05-30",
+  // points: { intercontinental: { Business: 250 } } }] }, each period until the day before the next one, the first from
+  // 1 January; only years that differ from MM.POINTS_TABLES, and of each period only the values that differ from its
+  // year's table (S.pointPeriods). Read with E.pointsTable.
   pointsByYear: {},
   honClasses: ['Business', 'First'],            // HON Circle Points only in these cabins (LHG only)
   thresholds: {

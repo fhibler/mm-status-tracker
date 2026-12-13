@@ -241,10 +241,12 @@
 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /**
-   * The periods of points per segment of calendar year `year` (rules.pointsByYear) made valid: inside the
-   * year, sorted by start, one per start date, the first from 1 January (so they cover the whole year), the values over
-   * the year's default (E.defaultPoints, like mergeRules), and neighbours with the same values joined. null when that is
-   * the default all year, which is not saved.
+   * The periods of points per segment of calendar year `year` (rules.pointsByYear) as they are saved: inside the
+   * year, sorted by start, one per start date, the first from 1 January (so they cover the whole year), neighbours with
+   * the same values joined, and of each period only the values that differ from the year's default (E.defaultPoints),
+   * so a later correction of the default reaches the others (E.pointPeriods fills them in). Takes periods with all
+   * their values (the Settings editor, older data) or only some; values that aren't numbers ≥ 0 are the default (like
+   * mergeRules). null when that is the default all year, which is not saved.
    */
   S.pointPeriods = (year, raw) => {
     const def = E.defaultPoints(year), out = [];
@@ -258,7 +260,11 @@
     }
     if (!out.length) return null;
     out[0].from = `${year}-01-01`;
-    return out.length === 1 && same(out[0].points, def) ? null : out;
+    if (out.length === 1 && same(out[0].points, def)) return null;
+    const changed = (points) => Object.fromEntries(Object.entries(points)
+      .map(([h, t]) => [h, Object.fromEntries(Object.entries(t).filter(([c, v]) => v !== def[h][c]))])
+      .filter(([, t]) => Object.keys(t).length));
+    return out.map(p => ({ from: p.from, points: changed(p.points) }));
   };
   /** Sets (or, with null, resets to the default) the periods of points per segment of a year in the rules (S.pointPeriods). */
   S.setPointPeriods = (rules, year, periods) => {
@@ -268,7 +274,8 @@
   /**
    * Own periods of points per segment by year. Older data had one table for all years (rules.points): one that differs
    * from the default becomes the own table of each year with flights before the 2027 table (temporary, until the data
-   * has been re-saved; one equal to the default is just dropped).
+   * has been re-saved; one equal to the default is just dropped). Periods saved with all their values, as before only
+   * the values that differ were kept, keep those (S.pointPeriods).
    */
   const normalizePointsByYear = (rules, flights) => {
     const out = {}, seen = new Set();

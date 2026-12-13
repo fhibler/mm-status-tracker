@@ -92,7 +92,17 @@ assert.strictEqual(pts(earn({ flightNo: 'LH1', route: fraJfk, bookedClass: 'Firs
   const bizOn = (date) => E.earn(lhBiz({ date }), own).p;
   assert.strictEqual(['2026-06-01', '2027-05-29', '2027-05-30', '2027-12-31'].map(bizOn).join(), '200,200,250,250');
   assert.strictEqual(ps.map((p, i) => `${p.from}–${E.periodEnd(ps, i)}`).join(), '2027-01-01–2027-05-29,2027-05-30–2027-12-31');
-  assert.strictEqual(ps[1].points.intercontinental['Premium Economy'], 120);   // values not given: the year's default
+  // saved: of each period only the values that differ from the year's default, also when given with all values;
+  // the others are the default, so a correction of it reaches them
+  const full = E.pointPeriods(own, 2027);
+  assert.strictEqual(JSON.stringify(S.pointPeriods(2027, full)), JSON.stringify(ps));
+  assert.strictEqual(JSON.stringify(ps.map(p => p.points)), '[{},{"intercontinental":{"Business":250}}]');
+  assert.strictEqual(full.map(p => `${p.points.intercontinental.Business}/${p.points.intercontinental['Premium Economy']}`).join(), '200/120,250/120');
+  const pe2027 = MM.POINTS_TABLES[1].points.intercontinental;
+  pe2027['Premium Economy'] = 130;   // a corrected default
+  try {
+    assert.strictEqual(E.pointPeriods(own, 2027).map(p => p.points.intercontinental['Premium Economy']).join(), '130,130');
+  } finally { pe2027['Premium Economy'] = 120; }
   // made valid: only real dates in the year, sorted, one per date, the first from 1 January, equal neighbours joined
   const v = S.pointPeriods(2027, [{ from: '2027-09-01', points: biz(300) }, { from: '2026-12-01', points: biz(1) }, { from: '2027-02-30', points: biz(2) },
     { from: '2027-03-01', points: biz(250) }, { from: '2027-03-01', points: biz(3) }, { from: '2027-04-01', points: biz(250) }, null]);
@@ -756,7 +766,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     const own = [{ from: '2027-01-01', points: {} }, { from: '2027-05-30', points: { continental: { Economy: 25 } } }];
     const pby = (rulesIn, flights = []) => state({ settings: { rules: rulesIn }, flights }).settings.rules.pointsByYear;
     const keep = pby({ pointsByYear: { 2027: own, 2028: [{ from: '2028-01-01', points: {} }], 1999: own, x: own } });
-    assert.strictEqual(`${Object.keys(keep)}:${keep[2027].map(p => `${p.from}:${p.points.continental.Economy}`)}`, '2027:2027-01-01:20,2027-05-30:25');
+    assert.strictEqual(`${Object.keys(keep)}:${JSON.stringify(keep[2027])}`, '2027:[{"from":"2027-01-01","points":{}},{"from":"2027-05-30","points":{"continental":{"Economy":25}}}]');
     assert.strictEqual(JSON.stringify(S.empty().settings.rules.pointsByYear), '{}');
     // older data had one table for all years (rules.points): equal to the default it is dropped; one that differs
     // becomes the own table of each year with flights before 2027 (a year's own periods win; not 1999, which the app doesn't accept)
@@ -765,7 +775,8 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     assert.strictEqual(JSON.stringify(legacy(MM.POINTS_TABLES[0].points)), '{}');
     assert.strictEqual('points' in state({ settings: { rules: { points: MM.POINTS_TABLES[0].points } } }).settings.rules, false);
     const old = legacy({ intercontinental: { First: '300' } }, { pointsByYear: { 2026: [{ from: '2026-01-01', points: { intercontinental: { First: 350 } } }] } });
-    assert.strictEqual(Object.entries(old).map(([y, ps]) => `${y}:${ps.length}:${ps[0].points.intercontinental.First}:${ps[0].points.intercontinental.Business}`).join(), '2025:1:300:200,2026:1:350:200');
+    assert.strictEqual(Object.entries(old).map(([y, ps]) => `${y}:${JSON.stringify(ps)}`).join('|'),
+      '2025:[{"from":"2025-01-01","points":{"intercontinental":{"First":300}}}]|2026:[{"from":"2026-01-01","points":{"intercontinental":{"First":350}}}]');
     assert.strictEqual(Object.keys(legacy({ intercontinental: { First: 300 } }, { pointsByYear: { 2026: [{ from: '2026-01-01', points: {} }] } })).join(), '2025');
   }
   // IDs end up in HTML and selectors: unsafe and repeated ones are replaced; invalid entries are dropped
