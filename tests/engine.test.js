@@ -891,6 +891,10 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual(`${st.flights[1].times.dep.terminal}:${st.flights[1].times.arr.scheduled.local}`, '1:2026-03-01T18:00-05:00');   // normalized
   assert.strictEqual(E.flightTimes({ ...st.flights[1], date: '2026-03-02' }), null);       // looked up for another date ...
   assert.strictEqual(E.flightTimes({ ...st.flights[1], flightNo: 'LH9' }), null);          // ... or number
+  // a codeshare's times of its operating flight (via) are its own only while that is its operating flight
+  const cs = { ...st.flights[1], flightNo: 'UA9', operatingFlightNo: 'LH400', times: { ...st.flights[1].times, flightNo: 'UA9', via: 'LH400' } };
+  assert.strictEqual([cs, { ...cs, operatingFlightNo: 'LH401' }, { ...cs, operatingFlightNo: '' }, { ...cs, times: { ...cs.times, via: undefined } }]
+    .map(f => !!E.flightTimes(f)).join(), 'true,false,false,true');
   assert.strictEqual(state({ flights: [{ ...a, times: { ...a.times, dep: { scheduled: { utc: 'soon' } } } }] }).flights[0].times, null);   // invalid times are dropped
 }
 

@@ -16,7 +16,8 @@
     and <code>assert</code> offers the few functions the tests use. Serve the project root
     (<code>tools/serve.ps1</code>) and open <code>/tests/browser.html</code>. CI runs the same file with Node. The iframes
     have every browser global: one the scripts newly use must also be added to <code>ctx</code> in the test file, or CI fails.
-    Then <code>tests/ui.test.js</code> drives the Settings editor for points per segment in the real page; it needs a DOM,
+    Then <code>tests/ui.test.js</code> drives the Settings editor for points per segment and the flight dialog's route
+    lookup in the real page; it needs a DOM,
     so it runs only here, not in CI.</p>
   <p id="result">Running…</p>
   <pre id="log"></pre>
@@ -64,7 +65,8 @@
         new Function('require', '__dirname', 'console', 'module', get('tests/engine.test.js'))(require, 'tests', { log: (m) => log.push(m) }, module);
         resolve(module.exports);   // the test file exports a promise for its async part
       }).then(() => {
-        new Function('assert', 'get', get('tests/ui.test.js'))(assert, get);   // needs a DOM: browser only
+        const AsyncFunction = (async () => {}).constructor;   // the UI tests wait for lookups
+        return new AsyncFunction('assert', 'get', get('tests/ui.test.js'))(assert, get);   // needs a DOM: browser only
       }).then(() => {
         result.textContent = 'PASS';
         result.className = 'pass';

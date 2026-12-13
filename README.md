@@ -190,8 +190,8 @@ node tests/engine.test.js
 
 The tests expect `js/airports.js`, so build it first (see above). Without Node, serve the folder and open
 http://localhost:8765/tests/browser.html to run the same tests in the browser. That page also runs
-`tests/ui.test.js`, which drives the Settings editor for points per segment in the real page (it needs a DOM, so CI
-doesn't run it).
+`tests/ui.test.js`, which drives the Settings editor for points per segment and the route lookup of the flight dialog
+in the real page (it needs a DOM, so CI doesn't run it).
 
 To update airline or points rules, follow [docs/UPDATING-RULES.md](docs/UPDATING-RULES.md).
 
@@ -242,8 +242,11 @@ site to GitHub Pages.
   switching the way or the key lets those dates be asked again. On RapidAPI, the free Basic plan has 400 units a month
   (about 200 lookups), at most 1 per second; it covers up to 365 days ahead. With a key
   set, "Look up route" in the dialog replaces a route from another season; a route AeroDataBox gave for the date stays
-when it can't answer again (it fails, or the date is now outside your plan), rather than taking adsbdb's. Changing a flight's date looks its route
-  up again for the new date (a route typed by hand stays). The key is saved with your settings, in the
+when it can't answer again (it fails, or the date is now outside your plan), rather than taking adsbdb's. A route
+  adsbdb gave because AeroDataBox didn't know the flight is asked of AeroDataBox again by "Look up route" (and a
+  flight's "↻ Refresh"), so it is replaced once AeroDataBox knows the flight. Changing a flight's number, operating
+  flight or date drops a looked-up route and looks it up again for the new ones, AeroDataBox first (a route typed by
+  hand stays); times that came from a former operating flight are dropped too. The key is saved with your settings, in the
   browser and in the `.json`, so loading the file on another device brings it along: keep the file to yourself.
 - **Security**: the page runs only its own scripts and styles, and may connect only to adsbdb and the three
   AeroDataBox hosts (a Content-Security-Policy in `index.html`), so even text that slipped past escaping could neither

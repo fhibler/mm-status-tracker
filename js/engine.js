@@ -52,9 +52,12 @@
 
   /**
    * Looked-up times and aircraft of a flight (f.times, see MM.api.timesFromCache), or null when it has none or they
-   * were looked up for another flight number or date.
+   * were looked up for another flight number or date, or came from an operating flight (via) that is no longer its own.
    */
-  E.flightTimes = (f) => (f.transport === 'flight' && f.times && f.times.date === f.date && f.times.flightNo === f.flightNo ? f.times : null);
+  E.flightTimes = (f) => {
+    const t = f.times, op = t && t.via && E.operating(f);
+    return f.transport === 'flight' && t && t.date === f.date && t.flightNo === f.flightNo && (!t.via || (op && op.iata === t.via)) ? t : null;
+  };
   /** Scheduled departure of a flight in UTC ("2026-11-17T06:15Z"), or '' without looked-up times. */
   E.depUtc = (f) => { const t = E.flightTimes(f); return t ? t.dep.scheduled.utc : ''; };
   /** Flights and trains by date, then by departure in UTC; those without times last on their date. */

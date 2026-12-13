@@ -1911,14 +1911,35 @@
     }
   };
 
-  /** Looks up the route unless it was typed in or is known for this flight number and date. */
+  /**
+   * Whether the draft's lookup (draft.routeLookup) was for its flight number, operating flight (asked first) and date: a
+   * looked-up route depends on all three.
+   */
+  const lookedUpForDraft = () => {
+    const lk = draft.routeLookup, parsed = E.parseFlightNo(draft.flightNo), op = E.operating(draft);
+    return !!lk && !!parsed && lk.flightNo === parsed.iata && lk.date === draft.date && (lk.operating || lk.via || '') === (op ? op.iata : '');
+  };
+  /**
+   * Drops a looked-up route that was looked up for another flight number, operating flight or date, so that the lookup
+   * for the new ones (AeroDataBox first) gives the route, and a route of the old ones doesn't stay when it gives none.
+   * Not while the number or the date is incomplete, nor a route typed in.
+   */
+  const dropOtherRoute = () => {
+    const lk = draft.routeLookup;
+    if (!draft.route || draft.route.source === 'manual' || !lk || !E.parseFlightNo(draft.flightNo) || !draft.date || lookedUpForDraft()) return;
+    draft.route = null; form.origin.value = ''; form.destination.value = '';
+  };
+  /** After the flight number or the date changed: looks up the route for them. */
+  const lookupChanged = () => {
+    readForm();
+    dropOtherRoute();
+    updatePreview();
+    autoLookup();
+  };
+  /** Looks up the route unless it was typed in or is known for this flight number, operating flight and date. */
   const autoLookup = () => {
-    if (form.transport.value !== 'flight') return;   // adsbdb only knows flights
-    const parsed = E.parseFlightNo(form.flightNo.value), lk = draft.routeLookup, op = E.operating(draft);
-    if (!parsed) return;
-    const known = lk && lk.flightNo === parsed.iata && lk.date === draft.date && draft.route
-      && (lk.operating || lk.via || '') === (op ? op.iata : '');
-    if (known || (draft.route && draft.route.source === 'manual')) return;
+    if (form.transport.value !== 'flight' || !E.parseFlightNo(form.flightNo.value)) return;   // adsbdb only knows flights
+    if (draft.route && (draft.route.source === 'manual' || lookedUpForDraft())) return;
     doLookup(false);
   };
 
@@ -2000,7 +2021,7 @@
     });
   };
   const datePicker = $('#datePicker');
-  wireDateField(form.date, $('#btnDatePick'), datePicker, () => { updatePreview(); autoLookup(); });
+  wireDateField(form.date, $('#btnDatePick'), datePicker, lookupChanged);
   $$('#expenseBox .date-field').forEach(el => wireDateField($('input[name]', el), $('.date-btn', el), $('.date-native', el), updatePreview));
 
   wireDateField(stayForm.date, $('#btnStayDatePick'), $('#stayDatePicker'));
@@ -2061,25 +2082,17 @@
     if (e.target.name === 'flightNo') {
       const parsed = E.parseFlightNo(form.flightNo.value);
       if (parsed) form.flightNo.value = parsed.iata;
-      if (draft.route && draft.route.source !== 'manual' && draft.routeLookup && parsed && draft.routeLookup.flightNo !== parsed.iata) {
-        draft.route = null; form.origin.value = ''; form.destination.value = '';
-      }
-      updatePreview();
-      autoLookup();
+      lookupChanged();
     }
     if (e.target.name === 'operatingFlightNo') {
       const parsed = E.parseFlightNo(form.operatingFlightNo.value);
       if (parsed) form.operatingFlightNo.value = parsed.iata;
-      // A looked-up route depends on the operating flight, which is asked first: look it up again for the new one
-      const lk = draft.routeLookup, before = lk ? lk.operating || lk.via || '' : '';
-      if (draft.route && draft.route.source !== 'manual' && (parsed ? parsed.iata : '') !== before) {
-        draft.route = null; form.origin.value = ''; form.destination.value = '';
-      }
       readForm();
+      dropOtherRoute();
       lookupOperating();
     }
     if (e.target.name === 'transport') autoLookup();   // back to Flight: look up the route if there is none yet
-    if (e.target.name === 'date') autoLookup();        // routes are looked up per date
+    if (e.target.name === 'date') lookupChanged();     // routes are looked up per date
     if (e.target.name === 'bookingCode') {
       const k = E.bookingKey(form.bookingCode.value), booking = state.bookings[k];
       form.bookingCode.value = k;
@@ -2120,8 +2133,7 @@
     // failed must not block saving
     await (pendingLookup && pendingLookup.catch(() => {}));
     if (stale(d)) return;   // cancelled while waiting
-    const lk = draft.routeLookup;
-    if (isFlight(draft) && !draft.route && !(lk && lk.flightNo === draft.flightNo && lk.date === draft.date)) {
+    if (isFlight(draft) && !draft.route && !lookedUpForDraft()) {
       await doLookup(false);
       if (stale(d)) return;
     }
