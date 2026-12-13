@@ -274,8 +274,8 @@
   /**
    * Own periods of points per segment by year. Older data had one table for all years (rules.points): one that differs
    * from the default becomes the own table of each year with flights before the 2027 table (temporary, until the data
-   * has been re-saved; one equal to the default is just dropped). Periods saved with all their values, as before only
-   * the values that differ were kept, keep those (S.pointPeriods).
+   * has been re-saved; one equal to the default is just dropped). Periods saved with all their values (before only the
+   * differing ones were kept) are reduced to those that differ (S.pointPeriods).
    */
   const normalizePointsByYear = (rules, flights) => {
     const out = {}, seen = new Set();

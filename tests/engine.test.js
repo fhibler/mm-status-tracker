@@ -98,7 +98,7 @@ assert.strictEqual(pts(earn({ flightNo: 'LH1', route: fraJfk, bookedClass: 'Firs
   assert.strictEqual(JSON.stringify(S.pointPeriods(2027, full)), JSON.stringify(ps));
   assert.strictEqual(JSON.stringify(ps.map(p => p.points)), '[{},{"intercontinental":{"Business":250}}]');
   assert.strictEqual(full.map(p => `${p.points.intercontinental.Business}/${p.points.intercontinental['Premium Economy']}`).join(), '200/120,250/120');
-  const pe2027 = MM.POINTS_TABLES[1].points.intercontinental;
+  const pe2027 = E.defaultPoints(2027).intercontinental;
   pe2027['Premium Economy'] = 130;   // a corrected default
   try {
     assert.strictEqual(E.pointPeriods(own, 2027).map(p => p.points.intercontinental['Premium Economy']).join(), '130,130');
