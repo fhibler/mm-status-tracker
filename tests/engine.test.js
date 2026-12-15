@@ -18,6 +18,8 @@ const E = MM.engine, S = MM.store, A = MM.api;
 A.adbGap = 0;   // no wait between AeroDataBox requests
 const rules = MM.DEFAULT_RULES;
 const TODAY = '2026-06-15';   // fixed "today": later items are planned
+const noon = (iso) => new Date(`${iso}T12:00`);   // the moment `now` (local time) of functions that depend on it
+const NOW = noon(TODAY);
 // Objects and arrays made by the app come from its context; compare their fields (or joined strings), since
 // deepStrictEqual also compares prototypes and those differ between contexts.
 const ap = (country) => ({ iata: 'X', country, lat: 0, lon: 0 });
@@ -188,7 +190,7 @@ assert.strictEqual(['', null, undefined, 'abc', '-5', '5-3', '.', 0, 12.5].map(E
   assert.strictEqual(status(0, 0, 6500, 0, 1600), 'NONE');        // 4,900 + 1,000 = 5,900
   // a year of trains: the totals keep the rail share, the status uses the capped value
   const trains = Array.from({ length: 10 }, (_, i) => flight({ id: 't' + i, date: `2020-03-${String(i + 1).padStart(2, '0')}`, flightNo: 'LH1', transport: 'rail', route: null }));
-  const s = E.yearSummary(state({ flights: trains }), 2020, TODAY);
+  const s = E.yearSummary(state({ flights: trains }), 2020, NOW);
   assert.strictEqual(`${s.actual.qp}:${s.actual.qpRail}`, '200:200');
   assert.strictEqual(E.effective(s.actual, 'FTL', rules).qp, 160);
   assert.strictEqual(E.gap(s.actual, 'FTL', rules).qp, 165);
@@ -210,7 +212,7 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
     bookings: { B1: { fare: 1000 } },
     adjustments: [{ id: 'a1', date: '2026-04-01', p: 400, qp: 100, hon: 0, remark: 'retro credit' }],
   });
-  const s = E.yearSummary(st, 2026, TODAY);
+  const s = E.yearSummary(st, 2026, NOW);
   assert.strictEqual(s.rows.map(x => `${x.f.id}:${x.planned}:${x.counts}`).join(' '), 'f1:false:true f4:true:true f2:true:true f3:true:false');
   assert.strictEqual(pts(s.actual), '600,300,200');                // f1 + correction
   assert.strictEqual(pts(s.forecast), '1000,700,600');             // + f4 + f2 (f3 left out)
@@ -225,7 +227,7 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
     flights: [lhBiz({ id: 'g1', date: TODAY }), lhBiz({ id: 'g2', date: '2026-06-01' })],
     adjustments: [{ id: 'a', date: TODAY, p: 250, qp: 0, hon: 0, remark: 'r' }],
   });
-  const t = E.yearSummary(sameDay, 2026, TODAY);
+  const t = E.yearSummary(sameDay, 2026, NOW);
   assert.strictEqual(`${t.rows[1].planned}:${t.events.map(x => (x.f ? x.f.id : 'adj')).join(',')}`, 'false:g2,g1,adj');
   assert.strictEqual(`${t.reached.actual.FTL}:${t.reached.forecastBy.FTL}`, `${TODAY}:Correction`);   // 400 P after g1, 650 with the correction
   // unknown haul: counted only for flights in the forecast that would earn
@@ -233,13 +235,13 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
     flight({ id: 'u1', flightNo: 'LH1' }), flight({ id: 'u2', flightNo: 'CX1' }),
     flight({ id: 'u3', date: '2026-09-01', flightNo: 'LH1', includeInPlan: false }),
   ] });
-  assert.strictEqual(E.yearSummary(unknown, 2026, TODAY).unknown, 1);
+  assert.strictEqual(E.yearSummary(unknown, 2026, NOW).unknown, 1);
   // a booking with segments in two years: the whole fare counts once, in the year of its first segment
   const two = state({ flights: [lhBiz({ id: 'y', date: '2027-01-10', bookingCode: 'X' }), lhBiz({ id: 'x', date: '2026-12-20', bookingCode: 'X' })], bookings: { X: { fare: 900 } } });
-  assert.strictEqual(`${E.yearSummary(two, 2026, TODAY).cost.plan.flight}:${E.yearSummary(two, 2027, TODAY).cost.plan.flight}`, '900:0');
+  assert.strictEqual(`${E.yearSummary(two, 2026, NOW).cost.plan.flight}:${E.yearSummary(two, 2027, NOW).cost.plan.flight}`, '900:0');
   // the first segment left out of the forecast: the fare moves to the next segment that counts
   two.flights.find(f => f.id === 'x').includeInPlan = false;
-  assert.strictEqual(`${E.yearSummary(two, 2026, TODAY).cost.plan.flight}:${E.yearSummary(two, 2027, TODAY).cost.plan.flight}`, '0:900');
+  assert.strictEqual(`${E.yearSummary(two, 2026, NOW).cost.plan.flight}:${E.yearSummary(two, 2027, NOW).cost.plan.flight}`, '0:900');
 }
 
 /* ---------- point corrections and Marriott Bonvoy stays ---------- */
@@ -248,11 +250,11 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
     { id: 'a1', date: '2020-06-01', p: 1400, qp: 400, hon: 0, remark: 'retro credit' },
     { id: 'a2', date: '2020-07-01', p: -10, qp: 0, hon: 0, remark: 'deduction' },
   ] });
-  const s = E.yearSummary(st, 2020, TODAY);
+  const s = E.yearSummary(st, 2020, NOW);
   assert.strictEqual(`${s.actual.p}:${s.actual.qp}:${s.adjTotal.p}:${s.events.length}`, '1590:600:1390:3');
   assert.strictEqual(s.statusActual, 'FTL');
   // a deduction below the threshold takes the status away again, and with it the date it was reached
-  const down = E.yearSummary(state({ ...st, adjustments: [...st.adjustments, { id: 'a3', date: '2020-08-01', p: -1000, qp: 0, hon: 0, remark: 'r' }] }), 2020, TODAY);
+  const down = E.yearSummary(state({ ...st, adjustments: [...st.adjustments, { id: 'a3', date: '2020-08-01', p: -1000, qp: 0, hon: 0, remark: 'r' }] }), 2020, NOW);
   assert.strictEqual(`${down.statusActual}:${down.reached.actual.FTL}:${down.reached.forecast.FTL}:${down.reached.forecastBy.FTL}`, 'NONE:undefined:undefined:undefined');
 }
 {
@@ -262,17 +264,17 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
     settings: { rules: { marriott: { maxPointsPerYear: 100 } } },
     stays: [stay('s1', '2020-02-03', 1), stay('s2', '2020-03-03', 2), stay('s3', '2020-04-03', 3), stay('s4', '2020-05-03', 2), stay('s5', '2020-06-03', 4), stay('s6', '2021-01-10', 2)],
   });
-  const s = E.yearSummary(st, 2020, TODAY);
+  const s = E.yearSummary(st, 2020, NOW);
   assert.strictEqual(s.stays.map(x => `${x.e.p}${x.e.reason}`).join(','), '0short,40ok,40ok,20partial,0cap');
   assert.strictEqual(`${pts(s.actual)}:${s.stayTotal.p}`, '100,0,0:100');
-  assert.strictEqual(E.yearSummary(st, 2021, TODAY).stayTotal.p, 40);   // the cap resets each year
-  assert.strictEqual(E.years(st, TODAY).join(','), '2020,2021,2026');    // years with items, plus the current one
+  assert.strictEqual(E.yearSummary(st, 2021, NOW).stayTotal.p, 40);   // the cap resets each year
+  assert.strictEqual(E.years(st, NOW).join(','), '2020,2021,2026');    // years with items, plus the current one
 }
 
 /* ---------- history: soft landing and starting status ---------- */
 {
   const segs = (year, n) => Array.from({ length: n }, (_, i) => lhBiz({ id: `${year}-${i}`, date: `${year}-05-${String(i + 1).padStart(2, '0')}` }));
-  const held = (flights) => Object.fromEntries(E.history(state({ flights }), undefined, TODAY).map(x => [x.year, `${x.carriedIn},${x.held},${x.downgraded}`]));
+  const held = (flights) => Object.fromEntries(E.history(state({ flights }), undefined, NOW).map(x => [x.year, `${x.carriedIn},${x.held},${x.downgraded}`]));
   assert.strictEqual(E.softLanding('HON'), 'SEN');
   assert.strictEqual(E.softLanding('NONE'), 'NONE');
   // Senator in 2020, nothing after: SEN through Feb 2022, FTL from Mar 2022, Base from Mar 2023 (gap years filled in)
@@ -291,21 +293,21 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   // starting status from the statement: counts as earned in that year and carries into the next
   const st = state({ flights: segs(2026, 1), settings: { startStatus: { status: 'SEN', year: 2025 } } });
   const y = (hist, year) => hist.find(x => x.year === year);
-  const hist = E.history(st, 2027, TODAY);
+  const hist = E.history(st, 2027, NOW);
   assert.strictEqual(`${y(hist, 2025).statusActual}:${y(hist, 2025).fromStatement}`, 'SEN:true');
   assert.strictEqual(`${y(hist, 2026).carriedIn}:${y(hist, 2026).held}:${y(hist, 2026).hasPrev}`, 'SEN:SEN:true');
   assert.strictEqual(`${y(hist, 2027).held}:${y(hist, 2027).carriedByPlan}`, 'FTL:false');   // not requalified in 2026: soft landing
   // planned flights that requalify in 2026 carry Senator into 2027
   const planned = Array.from({ length: 10 }, (_, i) => lhBiz({ id: 'p' + i, date: `2026-09-${String(i + 1).padStart(2, '0')}` }));
-  const fc = y(E.history(state({ ...st, flights: [...st.flights, ...planned] }), 2027, TODAY), 2027);
+  const fc = y(E.history(state({ ...st, flights: [...st.flights, ...planned] }), 2027, NOW), 2027);
   assert.strictEqual(`${fc.carriedIn}:${fc.held}:${fc.carriedByPlan}:${fc.downgraded}`, 'SEN:SEN:true:false');
   // a statement status below the one earned with tracked flights changes nothing
-  const lower = y(E.history(state({ flights: segs(2025, 10), settings: { startStatus: { status: 'FTL', year: 2025 } } }), undefined, TODAY), 2025);
+  const lower = y(E.history(state({ flights: segs(2025, 10), settings: { startStatus: { status: 'FTL', year: 2025 } } }), undefined, NOW), 2025);
   assert.strictEqual(`${lower.statusActual}:${lower.fromStatement}`, 'SEN:false');
   // the planner counts it in every step: Senator from the statement in 2026 with a single flight
-  const sc = E.planScenario(state({ flights: segs(2026, 1), settings: { startStatus: { status: 'SEN', year: 2026 } } }), 2026, S.newPlan(), TODAY);
+  const sc = E.planScenario(state({ flights: segs(2026, 1), settings: { startStatus: { status: 'SEN', year: 2026 } } }), 2026, S.newPlan(), NOW);
   assert.strictEqual(`${sc.status.actual}:${sc.status.forecast}:${sc.status.total}:${sc.base.fromStatement}`, 'SEN:SEN:SEN:true');
-  const none = y(E.history(state({ flights: segs(2026, 1) }), undefined, TODAY), 2026);
+  const none = y(E.history(state({ flights: segs(2026, 1) }), undefined, NOW), 2026);
   assert.strictEqual(`${none.carriedIn}:${none.hasPrev}`, 'NONE:false');
 }
 
@@ -313,9 +315,9 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
 {
   const segs = (dates) => dates.map(d => lhBiz({ id: d, date: d }));   // 200 P / QP / HON each
   const may = (n) => Array.from({ length: n }, (_, i) => `2026-05-${String(i + 1).padStart(2, '0')}`);
-  const ladders = (o, year = 2026, today = TODAY) => {
+  const ladders = (o, year = 2026, now = NOW) => {
     const st = state(o);
-    return E.extraBenefits(st, E.history(st, year, today).find(h => h.year === year), today);
+    return E.extraBenefits(st, E.history(st, year, now).find(h => h.year === year), now);
   };
   const benefits = (...args) => Object.fromEntries(ladders(...args).map(b => [b.key, b]));
   const periods = (b) => b.periods.map(p => `${p.from}..${p.to || ''}`).join(' ');
@@ -350,7 +352,7 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   b = benefits({ flights: segs([...sen2024, ...Array.from({ length: 9 }, (_, i) => `2026-02-0${i + 1}`), '2026-03-01']) });
   assert.strictEqual(`${periods(b.SEN)} | ${periods(b.FTL)}`, '2026-01-01.. | 2026-03-01..2026-03-01');
   // the same before March, with nothing planned: FTL is held from March without planned flights, its milestones are only forecast
-  b = benefits({ flights: segs([...sen2024, '2026-02-01', '2026-02-02', '2026-02-03', '2026-02-04']) }, 2026, '2026-02-10');
+  b = benefits({ flights: segs([...sen2024, '2026-02-01', '2026-02-02', '2026-02-03', '2026-02-04']) }, 2026, noon('2026-02-10'));
   assert.strictEqual(`${b.FTL.held.actual}:${at(b.FTL, 0, 'actual')}:${at(b.FTL, 0, 'forecast')}`, 'true:-:2026-03-01 status from March');
   // after the soft landing the next one is the lower status's
   assert.strictEqual(next(ladders({ flights: segs([...sen2024, '2026-05-01']) })), 'FTL 700 -');
@@ -367,10 +369,10 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   S.saveFlight(st, flight({ id: 'b', bookingCode: 'ABC123', date: '2026-03-05' }), 800, S.newExpense());
   // the whole fare sits on the booking's first segment (a, 1 Mar), not split; b (5 Mar) carries none
   assert.strictEqual(`${a.bookingCode}:${a.flightCost}:${st.bookings.ABC123.fare}:${E.segmentFare(st, st.flights[0])}:${E.segmentFare(st, st.flights[1])}`, 'ABC123:0:800:800:0');
-  assert.strictEqual(`${E.yearSummary(st, 2026, TODAY).cost.all.flight}`, '800');
+  assert.strictEqual(`${E.yearSummary(st, 2026, NOW).cost.all.flight}`, '800');
   // same date: the lower id carries it
   const same = state({ flights: [flight({ id: 'q', bookingCode: 'S' }), flight({ id: 'p', bookingCode: 'S' })], bookings: { S: { fare: 50 } } });
-  assert.strictEqual(E.fareHolders(same, TODAY).S, 'p');
+  assert.strictEqual(E.fareHolders(same, NOW).S, 'p');
   // moving b to another booking keeps ABC123's fare for a, and b gets the new booking's fare
   S.saveFlight(st, { ...st.flights[1], bookingCode: 'XYZ999' }, 300, S.newExpense());
   assert.strictEqual(`${st.bookings.ABC123.fare}:${st.bookings.XYZ999.fare}:${E.segmentFare(st, st.flights[0])}:${E.segmentFare(st, st.flights[1])}`, '800:300:800:300');
@@ -381,7 +383,7 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   assert.strictEqual(E.segmentFare(state(), flight({ bookingCode: 'NOPE', flightCost: 75 })), 75);
   // upgrade and CO₂ costs stay per segment
   const up = state({ flights: [lhBiz({ id: 'u1', bookingCode: 'U', bookedClass: 'Economy', upgradeCost: 100 }), lhBiz({ id: 'u2', date: '2026-03-02', bookingCode: 'U', bookedClass: 'Economy', upgradeCost: 150 })], bookings: { U: { fare: 400 } } });
-  const uc = E.yearSummary(up, 2026, TODAY).rows.map(r => `${r.c.flight}+${r.c.upgrade}`).join(',');
+  const uc = E.yearSummary(up, 2026, NOW).rows.map(r => `${r.c.flight}+${r.c.upgrade}`).join(',');
   assert.strictEqual(uc, '400+100,0+150');
   // deleting a flight drops its booking and its planner what-ifs
   st.plans['2026'] = { ...S.newPlan(), co2: { a: { level: 'small', cost: 5 } } };
@@ -445,17 +447,17 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   st.flights.find(f => f.id === 'm1').upgradePaidBy = 'personal';
   // the dashboard's costs by who paid, per month paid; without a paid date (U) in the month flown
   const splitTxt = (x) => x.months.map((m, i) => costParts(m) && `${i + 1}:${costParts(m)}`).filter(Boolean).join(' ') + ` =${costParts(x.total)}`;
-  assert.strictEqual(splitTxt(E.costSplit(st, 2026, TODAY)), '3:flight 600/400,upgrade 0/600 4:co2 38/0 5:flight 0/380 12:flight 500/0,upgrade 0/400 =flight 1100/780,upgrade 0/1000,co2 38/0');
+  assert.strictEqual(splitTxt(E.costSplit(st, 2026, NOW)), '3:flight 600/400,upgrade 0/600 4:co2 38/0 5:flight 0/380 12:flight 500/0,upgrade 0/400 =flight 1100/780,upgrade 0/1000,co2 38/0');
   // like the dashboard, only what counts in the forecast: not a planned booking left out of it, nor such a segment's upgrade
   const out = expenseState();
   out.flights.push(lhBiz({ id: 'x1', date: '2026-09-01', bookingCode: 'X', includeInPlan: false }),
     lhBiz({ id: 'b3', date: '2026-09-02', bookingCode: 'B', ...upgraded, upgradeCost: 70, upgradePaidOn: '2026-07-01', includeInPlan: false }));
   out.bookings.X = { fare: 200, expense: expense({ paidOn: '2026-07-01' }) };
-  assert.strictEqual(splitTxt(E.costSplit(out, 2026, TODAY)), splitTxt(E.costSplit(st, 2026, TODAY)));
+  assert.strictEqual(splitTxt(E.costSplit(out, 2026, NOW)), splitTxt(E.costSplit(st, 2026, NOW)));
   // more reimbursed than paid leaves no personal part
   st.bookings.B.expense.reimbursed = 1200;
   assert.strictEqual(costItems(E.expenseReport(st, 2026).bookings[0]).split(' ')[0], 'fare@2026-03-02:1000-1200=0');
-  assert.strictEqual(costParts(E.costSplit(st, 2026, TODAY).months[2]), 'flight 1000/0,upgrade 0/600');   // the employer's part is at most the cost
+  assert.strictEqual(costParts(E.costSplit(st, 2026, NOW).months[2]), 'flight 1000/0,upgrade 0/600');   // the employer's part is at most the cost
 }
 {
   // each cost in the year it was paid: an upgrade paid in 2027 on a booking paid in 2026, and the booking's date is its first item's
@@ -489,11 +491,11 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   st.bookings.U.expense.paidOn = '2025-12-20';
   const monthSum = (c) => Math.round(Object.values(c).reduce((a, v) => a + v.employer + v.personal, 0) * 100) / 100;
   for (const y of [2025, 2026]) {
-    const split = E.costSplit(st, y, TODAY);
+    const split = E.costSplit(st, y, NOW);
     assert.strictEqual(split.months.map(monthSum).join(), Array.from({ length: 12 }, (_, i) => E.expenseReport(st, y, { month: i + 1 }).total.cost).join(), `costs per month ${y}`);
   }
-  assert.strictEqual(costParts(E.costSplit(st, 2025, TODAY).months[11]), 'flight 0/120');
-  assert.strictEqual(costParts(E.costSplit(st, 2026, TODAY).months[4]), 'flight 0/300');   // May: p1 only, not U flown then
+  assert.strictEqual(costParts(E.costSplit(st, 2025, NOW).months[11]), 'flight 0/120');
+  assert.strictEqual(costParts(E.costSplit(st, 2026, NOW).months[4]), 'flight 0/300');   // May: p1 only, not U flown then
 }
 {
   // without a paid date a cost is left out of the report and listed until it is entered; a booking without costs needs none
@@ -533,14 +535,14 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   st.flights.push(lhBiz({ id: 'w1', date: '2026-09-01', bookingCode: 'B', flightNo: 'LH403', bookedClass: 'Economy', upgradeClass: 'Economy' }),
     lhBiz({ id: 'w2', date: '2026-09-02', bookingCode: 'B', flightNo: 'LH404', bookedClass: 'Economy', upgradeClass: 'Economy', includeInPlan: false }));
   st.plans['2026'] = { ...S.newPlan(), upgrade: { w1: { cls: 'Business', cost: 400 }, w2: { cls: 'Business', cost: 300 } }, co2: { w1: { level: 'small', cost: 9 }, p1: { level: 'small', cost: 7 } } };
-  assert.strictEqual(E.expenseWhatIfs(st, 2026, TODAY).map(x => `${x.kind}:${x.f.id}:${x.cost}`).join(' '), 'co2:p1:7 upgrade:w1:400 co2:w1:9');   // not w2, left out of the forecast
-  assert.strictEqual(E.expenseWhatIfs(st, 2025, TODAY).length, 0);
+  assert.strictEqual(E.expenseWhatIfs(st, 2026, NOW).map(x => `${x.kind}:${x.f.id}:${x.cost}`).join(' '), 'co2:p1:7 upgrade:w1:400 co2:w1:9');   // not w2, left out of the forecast
+  assert.strictEqual(E.expenseWhatIfs(st, 2025, NOW).length, 0);
   // with the Planner switch (E.withPlans), the dashboard's costs by who paid add the what-ifs, personal and paid today
   // (as "Apply" saves them), and the extra segments, personal on 31 December
   st.plans['2026'].mix = [S.newMixRow({ count: 2, cost: 150 })];
-  const month = (s, m) => costParts(E.costSplit(s, 2026, TODAY).months[m - 1]);
+  const month = (s, m) => costParts(E.costSplit(s, 2026, NOW).months[m - 1]);
   assert.strictEqual(`${month(st, 6)} | ${month(st, 12)}`, ' | flight 500/0,upgrade 0/400');
-  const wp = E.withPlans(st, TODAY);
+  const wp = E.withPlans(st, NOW);
   assert.strictEqual(`${month(wp, 6)} | ${month(wp, 12)}`, 'upgrade 0/400,co2 0/16 | flight 500/300,upgrade 0/400');
   // a Planner segment has every field of a flight
   assert.strictEqual(Object.keys(S.newFlight()).filter(k => !(k in wp.flights.find(f => f.flightNo === 'Planner'))).join(), '');
@@ -635,7 +637,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
       { count: 3, kind: 'STAR', haul: 'intercontinental', cls: 'Economy', co2Level: 'none', cost: 0 },
     ],
   };
-  const sc = E.planScenario(st, 2026, plan, TODAY);
+  const sc = E.planScenario(st, 2026, plan, NOW);
   assert.strictEqual(`${pts(sc.base.forecast)}:${pts(sc.withWhatIfs.forecast)}:${sc.cost.co2}`, '300,300,240:300,300,240:0');
   // + 2 × 40 continental Business, 4 × 96 Premium Economy intercontinental (80 + 20 %, no HON), 3 × 60 Star Alliance (Points only)
   assert.strictEqual(pts(sc.total), `${300 + 80 + 384 + 180},${300 + 80 + 384},${240 + 80}`);
@@ -645,7 +647,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual(JSON.stringify(sc.reached), '{"FTL":{"date":"2026-12-31","step":"mix"}}');
   {  // the CO₂ what-ifs date it by the flight that carries them
     const three = state({ flights: ['2026-01-10', '2026-02-10', '2026-03-10'].map((date, i) => lhBiz({ id: `t${i}`, date })) });   // 3 × 200 P
-    const at = (plan, today = TODAY) => JSON.stringify(E.planScenario(three, 2026, { ...S.newPlan(), ...plan }, today).reached.FTL);
+    const at = (plan, now = NOW) => JSON.stringify(E.planScenario(three, 2026, { ...S.newPlan(), ...plan }, now).reached.FTL);
     assert.strictEqual(at({}), undefined);
     assert.strictEqual(at({ co2: { t1: { level: 'large', cost: 40 } } }), '{"date":"2026-03-10","step":"whatif"}');   // 300 + 200 + 200 ≥ 650 with the 3rd
     const oneMore = { mix: [{ count: 1, kind: 'LHG', haul: 'intercontinental', cls: 'Economy', co2Level: 'none', cost: 0 }] };
@@ -657,7 +659,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     // … with its payment details, so a booster applied from the planner later is personal (E.whatIfFlight)
     const f = S.removeBooster(lk, 'a');
     assert.strictEqual(`${f.co2Level}:${f.co2Cost}:${f.co2PaidOn}:${f.co2PaidBy}:${E.hasBooster(f)}:${lh.co2Level}`, 'none:0::personal:false:large');
-    const un = E.planScenario(lk, 2026, { ...S.newPlan(), co2: { a: { level: 'large', cost: 40 } } }, TODAY);
+    const un = E.planScenario(lk, 2026, { ...S.newPlan(), co2: { a: { level: 'large', cost: 40 } } }, NOW);
     assert.strictEqual(`${pts(un.base.forecast)}:${pts(un.withWhatIfs.forecast)}:${un.cost.co2}`, '200,200,200:300,300,240:40');
     // saving a booster to the flight (Apply, or the flight dialog) locks it again and drops its what-ifs
     lk.plans['2026'].co2.a = { level: 'small', cost: 10 };
@@ -676,21 +678,21 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
       co2: { u: { level: 'medium', cost: 100 } },
       mix: [{ count: 1, kind: 'LHG', haul: 'continental', cls: 'Business', co2Level: 'none', cost: 250 }],
     };
-    const wf = E.whatIfFlight(u, up, undefined, TODAY);
-    assert.strictEqual(`${wf.upgradeClass}:${wf.upgradeType}:${wf.upgradeCost}:${wf.co2Level}:${E.co2Class(wf)}:${E.whatIfFlight(v, up, undefined, TODAY) === v}`, 'Business:fixed-online:500:medium:Business:true');
-    assert.strictEqual(E.whatIfFlight(u, { ...up, upgrade: { u: { cls: 'Economy', cost: 1 } } }, { upgrade: true }, TODAY), u);   // not above the booked cabin
+    const wf = E.whatIfFlight(u, up, undefined, NOW);
+    assert.strictEqual(`${wf.upgradeClass}:${wf.upgradeType}:${wf.upgradeCost}:${wf.co2Level}:${E.co2Class(wf)}:${E.whatIfFlight(v, up, undefined, NOW) === v}`, 'Business:fixed-online:500:medium:Business:true');
+    assert.strictEqual(E.whatIfFlight(u, { ...up, upgrade: { u: { cls: 'Economy', cost: 1 } } }, { upgrade: true }, NOW), u);   // not above the booked cabin
     // a cabin the flight no longer has once its route is known (continental Lufthansa Group: no Premium Economy)
-    assert.strictEqual(E.upgradeWhatIf({ ...u, route: fraZrh, bookedClass: 'Economy', upgradeClass: 'Economy' }, { upgrade: { u: { cls: 'Premium Economy', cost: 1 } } }, TODAY), null);
+    assert.strictEqual(E.upgradeWhatIf({ ...u, route: fraZrh, bookedClass: 'Economy', upgradeClass: 'Economy' }, { upgrade: { u: { cls: 'Premium Economy', cost: 1 } } }, NOW), null);
     // a flown flight can't be upgraded any more, but its CO₂ can still be compensated
-    const flown = E.whatIfFlight(u, up, undefined, '2026-07-05');
-    assert.strictEqual(`${flown.upgradeClass}:${flown.co2Level}:${E.upgradeWhatIf(u, up, '2026-07-05')}`, 'Premium Economy:medium:null');
+    const flown = E.whatIfFlight(u, up, undefined, noon('2026-07-05'));
+    assert.strictEqual(`${flown.upgradeClass}:${flown.co2Level}:${E.upgradeWhatIf(u, up, noon('2026-07-05'))}`, 'Premium Economy:medium:null');
     // … until the status of its year expires (2026: end of Feb 2028)
-    assert.strictEqual(['2028-02-29', '2028-03-01'].map(d => E.whatIfFlight(u, up, { co2: true }, d).co2Level).join(), 'medium,none');
+    assert.strictEqual(['2028-02-29', '2028-03-01'].map(d => E.whatIfFlight(u, up, { co2: true }, noon(d)).co2Level).join(), 'medium,none');
     // a booster what-if of None is none
-    assert.strictEqual(E.whatIfFlight(u, { ...S.newPlan(), co2: { u: { level: 'none', cost: 50 } } }, undefined, TODAY), u);
+    assert.strictEqual(E.whatIfFlight(u, { ...S.newPlan(), co2: { u: { level: 'none', cost: 50 } } }, undefined, NOW), u);
     // an upgrade earns in the upgraded cabin, also when the flight had a manual earning class
-    const ov = { ...u, earnClassOverride: 'Premium Economy' }, g = E.whatIfGain(ov, { ...up, co2: {} }, rules, TODAY);
-    assert.strictEqual(`${pts(g.add)}:${g.cost}:${E.whatIfGain(v, up, rules, TODAY)}`, '120,120,200:500:null');
+    const ov = { ...u, earnClassOverride: 'Premium Economy' }, g = E.whatIfGain(ov, { ...up, co2: {} }, rules, NOW);
+    assert.strictEqual(`${pts(g.add)}:${g.cost}:${E.whatIfGain(v, up, rules, NOW)}`, '120,120,200:500:null');
     // the steps add only their own share: upgrades, then boosters on top (on the upgraded cabin), then extra segments
     // Lufthansa Group continental flights only have Economy and Business
     const cont = lhBiz({ route: fraZrh, bookedClass: 'Economy', upgradeClass: 'Economy' });
@@ -698,7 +700,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
       'Business|false|Premium Economy,Business,First');   // a Star Alliance flight keeps every cabin
     assert.strictEqual(['First', 'Premium Economy', 'Business'].map(cls => S.fitMixRow(S.newMixRow({ kind: 'LHG', haul: 'continental', cls })).cls).join(), 'Business,Economy,Business');
     assert.strictEqual(S.fitMixRow(S.newMixRow({ kind: 'LHG', haul: 'intercontinental', cls: 'First' })).cls, 'First');
-    const sc = E.planScenario(us, 2026, up, TODAY);
+    const sc = E.planScenario(us, 2026, up, NOW);
     assert.strictEqual(pts(sc.base.forecast), `${80 + 200},${80 + 200},200`);
     assert.strictEqual([sc.withUpgrades, sc.withWhatIfs].map(x => pts(x.forecast)).join(' | '), '400,400,400 | 440,440,440');
     const a = sc.adds;   // the booster adds 20 % of Business (40 · 40 · 40), of which 24 · 24 · 40 only thanks to the upgrade
@@ -708,16 +710,16 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
     assert.strictEqual(`${sc.cost.upgrades}:${sc.cost.co2}:${sc.cost.mix}:${sc.cost.extra}:${sc.cost.total}`, `500:100:250:850:${300 + 850}`);
     // the flights that take a what-if: locked ones (v) and ones left out of the forecast don't count
     const out = state({ flights: [u, { ...v, id: 'w', upgradeClass: 'Economy', upgradeType: '', includeInPlan: false }] });
-    const wi = E.planScenario(out, 2026, { ...up, upgrade: { u: { cls: 'Business', cost: 0 }, w: { cls: 'Business', cost: 1 } }, co2: { u: up.co2.u, w: up.co2.u } }, TODAY).whatIfs;
+    const wi = E.planScenario(out, 2026, { ...up, upgrade: { u: { cls: 'Business', cost: 0 }, w: { cls: 'Business', cost: 1 } }, co2: { u: up.co2.u, w: up.co2.u } }, NOW).whatIfs;
     assert.strictEqual(`${wi.upgrades}:${wi.unpriced}:${wi.co2}:${JSON.stringify(sc.whatIfs)}`, '1:1:1:{"upgrades":1,"unpriced":0,"co2":1}');
     // the Planner switch (E.withPlans) applies the upgrades too, but not on a flight flown by then
-    for (const today of [TODAY, '2026-07-05']) {
-      const s = E.planScenario(us, 2026, up, today), w = E.yearSummary(E.withPlans(state({ flights: [u, v], plans: { 2026: up } }), today), 2026, today);
+    for (const now of [NOW, noon('2026-07-05')]) {
+      const s = E.planScenario(us, 2026, up, now), w = E.yearSummary(E.withPlans(state({ flights: [u, v], plans: { 2026: up } }), now), 2026, now);
       assert.strictEqual(`${pts(w.forecast)}:${w.cost.all.total}`, `${pts(s.total)}:${s.cost.total}`);
     }
-    assert.strictEqual(pts(E.planScenario(us, 2026, up, '2026-07-05').adds.upgrades), '0,0,0');
+    assert.strictEqual(pts(E.planScenario(us, 2026, up, noon('2026-07-05')).adds.upgrades), '0,0,0');
     // the booster what-if of a flown flight is planned: what was flown and spent stays as it was
-    const fl = E.yearSummary(E.withPlans(state({ flights: [u, v], plans: { 2026: up } }), '2026-07-05'), 2026, '2026-07-05');
+    const fl = E.yearSummary(E.withPlans(state({ flights: [u, v], plans: { 2026: up } }), noon('2026-07-05')), 2026, noon('2026-07-05'));
     assert.strictEqual(`${pts(fl.actual)}:${fl.cost.actual.total}:${pts(fl.forecast)}:${fl.cost.plan.total}:${fl.rows.length}:${fl.events.filter(x => x.planned).map(x => (x.booster ? 'booster' : x.f.flightNo))}`,
       '280,280,200:300:336,336,240:350:3:booster,Planner');
     // loading drops what-ifs for locked flights and cabins that aren't above the booked one; upgrading the flight drops its what-if
@@ -731,17 +733,17 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   }
   // the Planner switch (E.withPlans): the same totals, cost and status as the scenario, as planned items
   const sp = state({ ...st, plans: { 2026: plan, 2025: { co2: {}, mix: [plan.mix[0]] } } });
-  const wp = E.yearSummary(E.withPlans(sp, TODAY), 2026, TODAY);
+  const wp = E.yearSummary(E.withPlans(sp, NOW), 2026, NOW);
   assert.strictEqual(`${pts(wp.forecast)}:${pts(wp.actual)}:${wp.cost.all.total}:${wp.statusForecast}`, `${pts(sc.total)}:${pts(sc.withWhatIfs.actual)}:${sc.cost.total}:FTL`);
   assert.strictEqual(`${wp.rows.filter(x => x.planned).length}:${wp.reached.forecastBy.FTL}`, '9:Planner');
   // extra segments count on 31 December: from that day on they no longer count, in the planner as on the dashboard
-  for (const [y, today] of [[2026, '2026-12-31'], [2025, TODAY]]) {
-    const s = E.planScenario(sp, y, sp.plans[y], today), w = E.yearSummary(E.withPlans(sp, today), y, today);
+  for (const [y, now] of [[2026, noon('2026-12-31')], [2025, NOW]]) {
+    const s = E.planScenario(sp, y, sp.plans[y], now), w = E.yearSummary(E.withPlans(sp, now), y, now);
     assert.strictEqual(`${pts(w.forecast)}|${pts(s.total)}|${s.mix.map(m => m.n)}|${s.cost.mix}`, `${pts(s.base.forecast)}|${pts(s.base.forecast)}|${s.mix.map(() => 0)}|0`);
   }
   assert.strictEqual(`${sp.flights.length}:${sp.flights.find(f => f.id === 'a').co2Level}`, '2:large');   // the state itself is unchanged
   // trains in the mix: continental, no booster, QP capped
-  const rail = E.planScenario(st, 2026, { ...S.newPlan(), mix: [{ count: 30, kind: 'RAIL', haul: 'intercontinental', cls: 'Business', co2Level: 'xlarge', cost: 0 }] }, TODAY);
+  const rail = E.planScenario(st, 2026, { ...S.newPlan(), mix: [{ count: 30, kind: 'RAIL', haul: 'intercontinental', cls: 'Business', co2Level: 'xlarge', cost: 0 }] }, NOW);
   assert.strictEqual(rail.mix[0].e.qp, 40);
   assert.strictEqual(E.effective(rail.total, 'SEN', rules).qp, 300 + 500);
   // "fill the gap"
@@ -797,7 +799,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.ok(st.flights[2].id !== 'ok-1' && st.plans['2025'].mix[3].id !== 'm');
   // so are names every object has: "constructor" would read Object as a what-if of an empty plan
   const named = state({ flights: ['__proto__', 'constructor'].map(id => lhBiz({ id })) }).flights;
-  assert.strictEqual(named.map(f => `${f.id in Object.prototype}:${E.co2WhatIf(f, S.newPlan(), TODAY)}`).join(), 'false:null,false:null');
+  assert.strictEqual(named.map(f => `${f.id in Object.prototype}:${E.co2WhatIf(f, S.newPlan(), NOW)}`).join(), 'false:null,false:null');
   assert.strictEqual(`${st.flights.length}:${st.flights[1].id}:${st.adjustments.length}:${st.stays.length}:${Object.keys(st.apiCache)}:${st.settings.currency}`, '3:ok-1:1:0:LH2 2026-01-01:EUR');
   // invalid cached lookups are dropped even when a flight uses them (not only by the prune)
   const used = state({ flights: ['LH1', 'LH2', 'LH4', 'LH5', 'LH6', 'LH7'].map(n => ({ date: '2026-01-01', flightNo: n })), apiCache: rawCache });
@@ -887,7 +889,7 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   const c = flight({ id: 'c', flightNo: 'LH402', date: '2026-03-01' });                                          // no times: last
   const d = flight({ id: 'd', flightNo: 'LH403', date: '2026-02-28', times: times('LH403', '2026-02-28', '23:00') });
   const st = state({ flights: [c, a, b, d] });
-  assert.strictEqual(E.yearSummary(st, 2026, TODAY).rows.map(r => r.f.id).join(''), 'dbac');
+  assert.strictEqual(E.yearSummary(st, 2026, NOW).rows.map(r => r.f.id).join(''), 'dbac');
   assert.strictEqual(`${st.flights[1].times.dep.terminal}:${st.flights[1].times.arr.scheduled.local}`, '1:2026-03-01T18:00-05:00');   // normalized
   assert.strictEqual(E.flightTimes({ ...st.flights[1], date: '2026-03-02' }), null);       // looked up for another date ...
   assert.strictEqual(E.flightTimes({ ...st.flights[1], flightNo: 'LH9' }), null);          // ... or number
@@ -896,6 +898,25 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual([cs, { ...cs, operatingFlightNo: 'LH401' }, { ...cs, operatingFlightNo: '' }, { ...cs, times: { ...cs.times, via: undefined } }]
     .map(f => !!E.flightTimes(f)).join(), 'true,false,false,true');
   assert.strictEqual(state({ flights: [{ ...a, times: { ...a.times, dep: { scheduled: { utc: 'soon' } } } }] }).flights[0].times, null);   // invalid times are dropped
+}
+
+/* ---------- flown from the scheduled departure (in UTC, so time zones don't matter), else after its date ---------- */
+{
+  // from Tokyo on its local date, 12 May, at 07:00 JST: 22:00 UTC on 11 May, still 11 May in Europe
+  const nrt = lhBiz({ id: 'nrt', flightNo: 'LH715', date: '2026-05-12',
+    times: { flightNo: 'LH715', date: '2026-05-12', provider: 'aerodatabox', dep: { scheduled: { utc: '2026-05-11T22:00Z', local: '2026-05-12T07:00+09:00' } } } });
+  const st = state({ flights: [...Array.from({ length: 10 }, (_, i) => lhBiz({ id: `m${i}`, date: `2026-05-${String(i + 1).padStart(2, '0')}` })), nrt] });
+  const f = st.flights[10];
+  assert.strictEqual(['2026-05-11T21:59Z', '2026-05-11T22:00Z'].map(t => E.isPlanned(f, new Date(t))).join(), 'true,false');
+  // without times (or with those of another date) by the date in the browser's time zone: flown from that day on
+  assert.strictEqual([[{ ...f, date: '2026-05-13' }, noon('2026-05-12')], [flight({ date: TODAY }), NOW], [flight({ date: '2026-06-16' }), NOW]].map(([x, now]) => E.isPlanned(x, now)).join(), 'true,false,true');
+  // once departed it counts as flown, also for Extra Benefits: its Senator milestone (11 segments, see above) is unlocked
+  const flown = (t) => {
+    const now = new Date(t), h = E.history(st, 2026, now).find(x => x.year === 2026);
+    const m = E.extraBenefits(st, h, now).find(b => b.key === 'SEN').milestones[0].actual;
+    return `${h.rows.filter(r => !r.planned).length}:${m ? m.date : '-'}`;
+  };
+  assert.strictEqual(`${flown('2026-05-11T21:00Z')} ${flown('2026-05-11T22:30Z')}`, '10:- 11:2026-05-12');
 }
 
 /* ---------- route lookup (adsbdb, AeroDataBox) with a stubbed fetch ---------- */

@@ -752,7 +752,7 @@
       <div class="card">
         <div class="card-head">
           <h2>Flights &amp; trains · CY ${year}</h2>
-          <span class="sub">${flown.length} flown · ${planned.length} planned · flights after today are planned automatically · click a row to edit</span>
+          <span class="sub">${flown.length} flown · ${planned.length} planned · flights are planned until they depart · click a row to edit</span>
           <div class="right">
             ${missing ? `<button class="btn" data-act="times-all" title="Looks up routes, departure and arrival times and the aircraft (AeroDataBox) for the flights of ${year} without them. Asks first what it costs.">Refresh flight data (${missing})</button>` : ''}
             ${sum.rows.length ? `<button class="btn" data-act="fold-all">${sum.rows.every(r => expanded.has(r.f.id)) ? 'Collapse all' : 'Expand all'}</button>` : ''}
@@ -1881,7 +1881,7 @@
       <div><div class="k">Qualifying Points</div><b>${num(e.qp)}</b></div>
       <div><div class="k">HON Circle Points</div><b>${num(e.hon)}</b></div>
       <div><div class="k">Cost of this segment</div><b>${money(c.total)}</b></div>
-      <div><div class="k">Type</div><b>${!draft.date ? '–' : planned ? 'Planned (date after today)' : fl ? 'Flown' : 'Travelled'}</b></div>`;
+      <div><div class="k">Type</div><b>${!draft.date ? '–' : planned ? 'Planned (not departed yet)' : fl ? 'Flown' : 'Travelled'}</b></div>`;
     routeInfo();
   };
 

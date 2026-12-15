@@ -73,7 +73,7 @@
         if (r.planned) fc.push({ d, v: f, r });
       }
     }
-    const endAct = Math.min(Math.max(todayD, 0), days);
+    const endAct = Math.min(Math.max(todayD, act[act.length - 1].d, 0), days);   // a flight can depart before its local date begins here
     const maxV = Math.max(f, a, ...opts.thresholds.map(t => t.v)) * 1.08 || 10;
     const yt = ticks(maxV);
     const yMax = yt[yt.length - 1];

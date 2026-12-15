@@ -2,6 +2,7 @@
 (function () {
   const E = (MM.engine = {});
 
+  /** The date of the moment `d` in the browser's time zone (ISO). Functions that depend on the time take `now` (a Date). */
   E.todayISO = (d = new Date()) => {
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
@@ -220,9 +221,17 @@
     };
   };
 
-  E.isPlanned = (f, today = E.todayISO()) => f.date > today;
+  /**
+   * Whether an item is still ahead at the moment `now`: a flight with looked-up times until its scheduled departure
+   * (E.depUtc, in UTC, so the airport's and the browser's time zones don't matter), anything else while its date is
+   * after today in the browser's time zone.
+   */
+  E.isPlanned = (f, now = new Date()) => {
+    const dep = E.depUtc(f);
+    return dep ? Date.parse(dep) > now.getTime() : f.date > E.todayISO(now);
+  };
   /** A flight counts in the forecast when it is flown, or planned and not left out of it (includeInPlan). */
-  E.inForecast = (f, today = E.todayISO()) => !E.isPlanned(f, today) || f.includeInPlan !== false;
+  E.inForecast = (f, now = new Date()) => !E.isPlanned(f, now) || f.includeInPlan !== false;
 
   /** Booking codes are compared in upper case without spaces. */
   E.bookingKey = (code) => String(code || '').toUpperCase().replace(/\s/g, '');
@@ -239,8 +248,8 @@
    * segment that counts (flown, or planned and in the forecast), else its earliest segment, so the fare is counted
    * once, in that segment's month and year, and isn't lost when a later segment is left out of the forecast.
    */
-  E.fareHolders = (state, today = E.todayISO()) => {
-    const counts = (f) => E.inForecast(f, today);
+  E.fareHolders = (state, now = new Date()) => {
+    const counts = (f) => E.inForecast(f, now);
     const best = {};
     for (const f of state.flights) {
       const k = E.bookingKey(f.bookingCode);
@@ -304,10 +313,10 @@
   };
 
   /** Calendar years that have flights, corrections or stays, plus the current year. */
-  E.years = (state, today = E.todayISO()) => {
+  E.years = (state, now = new Date()) => {
     const items = [...state.flights, ...state.adjustments, ...state.stays];
     const ys = new Set(items.map(x => +x.date.slice(0, 4)));
-    ys.add(+today.slice(0, 4));
+    ys.add(+E.todayISO(now).slice(0, 4));
     return [...ys].sort((a, b) => a - b);
   };
 
@@ -352,15 +361,15 @@
    * that order, flights by departure time: E.byDeparture). rows: flights; adjustments: corrections; stays: hotel stays;
    * events: all of them in date order.
    * Also returns totals (actual vs. incl. plan), costs (actual, plan, all), the dates on which each status held at the
-   * end of the walk was (or will be) reached and, for the forecast, the item that reached it (reached.forecastBy). Items after `today`
-   * are planned. A starting status from the statement earned in this year raises statusActual / statusForecast
+   * end of the walk was (or will be) reached and, for the forecast, the item that reached it (reached.forecastBy). Items still ahead at
+   * `now` (E.isPlanned) are planned. A starting status from the statement earned in this year raises statusActual / statusForecast
    * (fromStatement: it is higher than the status earned with the tracked items); it has no date in `reached`.
    * unknown: flights in the forecast that would earn but have no haul.
    * A flown flight with a planner CO₂ what-if (f.asFlown = the flight as flown, see scenarioFlight) counts as flown, and its
    * booster as a planned event on the same date (events only: { …, f, booster: true }, e and c = what it adds).
    * Each event names what it is in `by` (flight number, 'Correction' or 'Marriott Bonvoy').
    */
-  E.yearSummary = (state, year, today = E.todayISO()) => {
+  E.yearSummary = (state, year, now = new Date()) => {
     const rules = state.settings.rules;
     const inYear = x => +x.date.slice(0, 4) === year;
     const ORDER = { flight: 0, adj: 1, stay: 2 };
@@ -376,7 +385,7 @@
     const adjTotal = { p: 0, qp: 0, hon: 0 }, stayTotal = { p: 0 };
     const rows = [], adjustments = [], stays = [], events = [];
     let unknown = 0;
-    const holders = E.fareHolders(state, today);
+    const holders = E.fareHolders(state, now);
     /** Counts an event in the forecast (if it counts) and, unless it is planned, in what was flown; `by` names it. */
     const count = (ev, by) => {
       ev.by = by;
@@ -395,8 +404,8 @@
     for (const it of items) {
       const isAdj = it.kind === 'adj', isStay = it.kind === 'stay';
       const date = it.date;
-      const planned = E.isPlanned(it, today);
-      const counts = isAdj || isStay || E.inForecast(it.f, today);
+      const planned = E.isPlanned(it.f || it, now);
+      const counts = isAdj || isStay || E.inForecast(it.f, now);
       const f = isAdj || isStay ? null : it.f.asFlown || it.f, fare = f && E.segmentFare(state, f, holders);
       const e = isAdj ? E.adjustmentEarn(it.a) : isStay ? E.stayEarn(it.s, rules, stayTotal.p) : E.earn(f, rules);
       const c = f ? E.cost(f, fare) : noCost();
@@ -436,15 +445,15 @@
    * earned in that year (see E.yearSummary); the timeline then starts in that year at the latest.
    * hasPrev: the timeline has a year before `year` (otherwise nothing could be carried in).
    */
-  E.history = (state, untilYear, today = E.todayISO()) => {
-    const ys = E.years(state, today);
+  E.history = (state, untilYear, now = new Date()) => {
+    const ys = E.years(state, now);
     if (untilYear && untilYear > ys[ys.length - 1]) ys.push(untilYear);
     const start = state.settings.startStatus;
     const first = start.status !== 'NONE' && start.year ? Math.min(ys[0], start.year) : ys[0];
     const out = [];
     let prevHeld = 'NONE', prev = null;
     for (let y = first; y <= ys[ys.length - 1]; y++) {
-      const s = E.yearSummary(state, y, today);
+      const s = E.yearSummary(state, y, now);
       const landing = E.softLanding(prevHeld);
       const carriedIn = best(prev ? prev.statusForecast : 'NONE', landing);
       const carriedByPlan = !!prev && E.rank(carriedIn) > E.rank(best(prev.statusActual, landing));
@@ -462,13 +471,13 @@
    * planned flights earn, h.carriedIn), from March the one carried in (h.carriedIn), and from the day a status is
    * earned that one if it is higher. A milestone is unlocked when the year's total in its unit (rail capped as for the
    * status, E.effective) reaches it while its status is held; the ladders of other statuses don't count. Walks
-   * h.events twice: flown only up to today (actual) and incl. plan (forecast).
+   * h.events twice: flown only, up to today or the latest flown item (actual) and incl. plan (forecast).
    * Returns per status { key, unit, total: { actual, forecast }, held: { actual, forecast } (held in the year, with
    * flown items only or incl. plan), periods: [{ from, to }] (when it is held in the forecast; to = its last day, null
    * = to the end of the year; a status passed through on one day holds for that day), milestones: [{ …milestone,
    * actual, forecast }] } with actual / forecast = { date, by } or null.
    */
-  E.extraBenefits = (state, h, today = E.todayISO()) => {
+  E.extraBenefits = (state, h, now = new Date()) => {
     const rules = state.settings.rules, march = `${h.year}-03-01`, stmt = E.statementStatus(state, h.year);
     const early = best(h.prevHeld, h.carriedIn);
     /** Walks the events that `counts`; milestones are unlocked up to the date `until`. */
@@ -496,7 +505,8 @@
       toMarch(march);
       return { got, periods, t };
     };
-    const act = walk(ev => !ev.planned, today), fc = walk(ev => ev.counts, '9999-12-31');
+    const until = h.events.filter(ev => !ev.planned).reduce((d, ev) => (ev.date > d ? ev.date : d), E.todayISO(now));   // a flight can depart before its local date begins here
+    const act = walk(ev => !ev.planned, until), fc = walk(ev => ev.counts, '9999-12-31');
     return MM.STATUSES.map(key => {
       const { unit, milestones } = MM.EXTRA_BENEFITS[key];
       return {
@@ -593,31 +603,32 @@
    * can't take it: only a planned flight that can be upgraded (E.canUpgrade; a flown flight can't be upgraded any more),
    * to a cabin above the booked one that it has (E.upgradeClasses, which can change when its route is looked up).
    */
-  E.upgradeWhatIf = (f, plan, today = E.todayISO()) => {
+  E.upgradeWhatIf = (f, plan, now = new Date()) => {
     const u = plan.upgrade[f.id];
-    return u && E.isPlanned(f, today) && E.canUpgrade(f) && E.upgradeClasses(f).includes(u.cls) ? u : null;
+    return u && E.isPlanned(f, now) && E.canUpgrade(f) && E.upgradeClasses(f).includes(u.cls) ? u : null;
   };
   /**
    * The CO₂ what-if of `plan` for flight f, plan.co2[id] = { level, cost }, or null when f can't take it: a booster on a
    * flight that takes one (E.canBoost) and has none (a compensated flight is locked), until the status of its year
    * expires (E.boosterOpen).
    */
-  E.co2WhatIf = (f, plan, today = E.todayISO()) => {
+  E.co2WhatIf = (f, plan, now = new Date()) => {
     const c = plan.co2[f.id];
-    return c && c.level !== 'none' && E.canBoost(f) && !E.hasBooster(f) && E.boosterOpen(f, today) ? c : null;
+    return c && c.level !== 'none' && E.canBoost(f) && !E.hasBooster(f) && E.boosterOpen(f, now) ? c : null;
   };
   /** CO₂ can be compensated after the flight, and its booster still counts, until the status of the flight's year expires. */
-  E.boosterOpen = (f, today = E.todayISO()) => today <= E.validUntil(+f.date.slice(0, 4));
+  E.boosterOpen = (f, now = new Date()) => E.todayISO(now) <= E.validUntil(+f.date.slice(0, 4));
 
   /**
    * Flight f with the planner's what-ifs of `plan` applied (E.upgradeWhatIf, E.co2WhatIf); parts picks which of the two.
    * The upgrade is a paid one (E.WHATIF_UPGRADE), so the flight earns in the upgraded cabin (a manual earning class no
-   * longer applies) and the booster is priced and earns there too. Each what-if is paid `today`, when it would be bought
+   * longer applies) and the booster is priced and earns there too. Each what-if is paid today (the date of `now`), when it would be bought
    * (the expense report's paid date; "Apply" saves it so). Returns f itself when nothing applies.
    */
-  E.whatIfFlight = (f, plan, parts = { upgrade: true, co2: true }, today = E.todayISO()) => {
-    const u = parts.upgrade && E.upgradeWhatIf(f, plan, today), c = parts.co2 && E.co2WhatIf(f, plan, today);
+  E.whatIfFlight = (f, plan, parts = { upgrade: true, co2: true }, now = new Date()) => {
+    const u = parts.upgrade && E.upgradeWhatIf(f, plan, now), c = parts.co2 && E.co2WhatIf(f, plan, now);
     if (!u && !c) return f;
+    const today = E.todayISO(now);
     return {
       ...f,
       ...(u ? { upgradeClass: u.cls, upgradeType: E.WHATIF_UPGRADE, upgradeCost: u.cost, upgradePaidOn: today, earnClassOverride: 'auto' } : {}),
@@ -629,19 +640,19 @@
    * Flight f with the plan's what-ifs (E.whatIfFlight) as a scenario counts it: a flown flight remembers how it was
    * flown (asFlown), since its what-if (a CO₂ booster) is only planned (see E.yearSummary).
    */
-  const scenarioFlight = (f, plan, parts, today) => {
-    const w = E.whatIfFlight(f, plan, parts, today);
-    return w === f || E.isPlanned(f, today) ? w : { ...w, asFlown: f };
+  const scenarioFlight = (f, plan, parts, now) => {
+    const w = E.whatIfFlight(f, plan, parts, now);
+    return w === f || E.isPlanned(f, now) ? w : { ...w, asFlown: f };
   };
 
   /** What the plan's what-ifs for flight f add to its earning (P · QP · HON) and cost, or null when none applies. */
-  E.whatIfGain = (f, plan, rules, today = E.todayISO()) => {
-    const w = E.whatIfFlight(f, plan, undefined, today);
+  E.whatIfGain = (f, plan, rules, now = new Date()) => {
+    const w = E.whatIfFlight(f, plan, undefined, now);
     return w === f ? null : { add: diff(E.earn(w, rules), E.earn(f, rules)), cost: E.cost(w, 0).total - E.cost(f, 0).total };
   };
 
   /** Extra segments of a year's plan count on its 31 December (they have no dates), so only while that is still ahead. */
-  E.mixCounts = (year, today = E.todayISO()) => E.isPlanned({ date: `${year}-12-31` }, today);
+  E.mixCounts = (year, now = new Date()) => E.isPlanned({ date: `${year}-12-31` }, now);
 
   /**
    * What-if scenario for a calendar year, on top of the forecast (flown + planned flights, corrections, stays), built
@@ -660,15 +671,15 @@
    * co2), what each step adds and costs, the status after each step (a starting status from the statement counts in
    * every one, see E.yearSummary) and when each status of the whole scenario is reached (see planReached).
    */
-  E.planScenario = (state, year, plan, today = E.todayISO()) => {
+  E.planScenario = (state, year, plan, now = new Date()) => {
     const rules = state.settings.rules;
-    const summary = (parts) => E.yearSummary({ ...state, flights: state.flights.map(f => scenarioFlight(f, plan, parts, today)) }, year, today);
-    const base = E.yearSummary(state, year, today);
+    const summary = (parts) => E.yearSummary({ ...state, flights: state.flights.map(f => scenarioFlight(f, plan, parts, now)) }, year, now);
+    const base = E.yearSummary(state, year, now);
     const withUpgrades = summary({ upgrade: true });
     const withWhatIfs = summary({ upgrade: true, co2: true });
     const co2Alone = summary({ co2: true });   // only for co2OnUpgrades
     const total = { ...withWhatIfs.forecast };
-    const counts = E.mixCounts(year, today);
+    const counts = E.mixCounts(year, now);
     let mixCost = 0;
     const mix = plan.mix.map(row => {
       const n = counts ? row.count : 0, e = E.mixRowEarn(row, year, rules), cost = n * row.cost;
@@ -677,12 +688,12 @@
       return { row, n, e, sum: { p: n * e.p, qp: n * e.qp, hon: n * e.hon }, cost };
     });
     const inForecast = base.rows.filter(r => r.counts).map(r => r.f);
-    const upgrades = inForecast.map(f => E.upgradeWhatIf(f, plan, today)).filter(Boolean);
+    const upgrades = inForecast.map(f => E.upgradeWhatIf(f, plan, now)).filter(Boolean);
     const costOf = (s) => s.cost.all.total;
     const co2Step = diff(withWhatIfs.forecast, withUpgrades.forecast), co2Own = diff(co2Alone.forecast, base.forecast);
     return {
       base, withUpgrades, withWhatIfs, mix, total, reached: planReached(withWhatIfs, mix, year, rules),
-      whatIfs: { upgrades: upgrades.length, unpriced: upgrades.filter(u => !u.cost).length, co2: inForecast.filter(f => E.co2WhatIf(f, plan, today)).length },
+      whatIfs: { upgrades: upgrades.length, unpriced: upgrades.filter(u => !u.cost).length, co2: inForecast.filter(f => E.co2WhatIf(f, plan, now)).length },
       adds: {
         planned: diff(base.forecast, base.actual), upgrades: diff(withUpgrades.forecast, base.forecast), co2: co2Step,
         co2OnUpgrades: diff(co2Step, co2Own), whatIfs: diff(withWhatIfs.forecast, base.forecast),
@@ -707,13 +718,13 @@
    * per segment, with every field of a flight (S.newFlight): personal and not paid yet.
    * Its totals match E.planScenario. The state itself is not changed.
    */
-  E.withPlans = (state, today = E.todayISO()) => {
+  E.withPlans = (state, now = new Date()) => {
     const flights = state.flights.map(f => {
       const plan = state.plans[f.date.slice(0, 4)];
-      return plan ? scenarioFlight(f, plan, undefined, today) : f;
+      return plan ? scenarioFlight(f, plan, undefined, now) : f;
     });
     for (const [y, plan] of Object.entries(state.plans)) {
-      if (!E.mixCounts(+y, today)) continue;
+      if (!E.mixCounts(+y, now)) continue;
       for (const row of plan.mix) {
         for (let i = 0; i < row.count; i++) {
           flights.push({
@@ -836,11 +847,11 @@
    * as E.cost names them: { months: [{ flight, upgrade, co2 }] for Jan…Dec, total }, each item { employer, personal }.
    * The employer's part is at most the cost, so the two add up to it.
    */
-  E.costSplit = (state, year, today = E.todayISO()) => {
+  E.costSplit = (state, year, now = new Date()) => {
     const items = () => ({ flight: { employer: 0, personal: 0 }, upgrade: { employer: 0, personal: 0 }, co2: { employer: 0, personal: 0 } });
     const months = Array.from({ length: 12 }, items), total = items();
     for (const b of E.bookings(state)) {
-      const flights = b.flights.filter(f => E.inForecast(f, today));
+      const flights = b.flights.filter(f => E.inForecast(f, now));
       if (!flights.length) continue;
       for (const x of costItems({ ...b, flights })) {
         const date = x.paidOn || (x.f || flights[0]).date, personal = Math.max(0, x.cost - x.reimbursed);
@@ -859,11 +870,11 @@
    * The Planner's upgrade and CO₂ what-ifs of `year` (E.upgradeWhatIf, E.co2WhatIf) on flights in the forecast
    * (E.inForecast, as E.planScenario counts them): [{ kind: 'upgrade' | 'co2', f, cost }].
    */
-  E.expenseWhatIfs = (state, year, today = E.todayISO()) => {
+  E.expenseWhatIfs = (state, year, now = new Date()) => {
     const plan = state.plans[year];
     if (!plan) return [];
-    return state.flights.filter(f => +f.date.slice(0, 4) === year && E.inForecast(f, today)).sort(E.byDeparture).flatMap(f => {
-      const u = E.upgradeWhatIf(f, plan, today), c = E.co2WhatIf(f, plan, today);
+    return state.flights.filter(f => +f.date.slice(0, 4) === year && E.inForecast(f, now)).sort(E.byDeparture).flatMap(f => {
+      const u = E.upgradeWhatIf(f, plan, now), c = E.co2WhatIf(f, plan, now);
       return [u && { kind: 'upgrade', f, cost: u.cost }, c && { kind: 'co2', f, cost: c.cost }].filter(Boolean);
     });
   };

@@ -23,7 +23,9 @@ Miles & More status per calendar year (CY): Points, Qualifying Points (QP) and H
     Eurowings, ITA, LOT, Lufthansa, Lufthansa City, Luxair, SWISS): Points, QP and HON Circle Points
   - Star Alliance airlines: Points only
   - Other airlines: nothing
-- **Planning mode**: any flight dated in the future counts as planned. The forecast shows the date you
+- **Planning mode**: a flight counts as planned until its scheduled departure (looked up with AeroDataBox; the time is
+  in UTC, so the airport's and your browser's time zones are taken into account), else until its date has come in your
+  browser's time zone; corrections and stays dated in the future are planned too. The forecast shows the date you
   reach each status. Each planned flight can be left out of the forecast to try what-if scenarios.
   Planned flights also count when the history decides which status you carry into the next year.
 - **Extra Benefits tab** (read only): the milestones of each status (Frequent Traveller and Senator in Qualifying Points,
