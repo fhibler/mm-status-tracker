@@ -373,6 +373,9 @@ assert.strictEqual(E.validUntil(2025), '2027-02-28');
   // same date: the lower id carries it
   const same = state({ flights: [flight({ id: 'q', bookingCode: 'S' }), flight({ id: 'p', bookingCode: 'S' })], bookings: { S: { fare: 50 } } });
   assert.strictEqual(E.fareHolders(same, NOW).S, 'p');
+  // ... unless the segments have times: then the one that departs first
+  const dep = (id, utc) => flight({ id, flightNo: 'LH1', bookingCode: 'S', times: { flightNo: 'LH1', date: '2026-03-01', dep: { scheduled: { utc, local: utc } } } });
+  assert.strictEqual(E.fareHolders(state({ flights: [dep('a', '2026-03-01T10:00Z'), dep('b', '2026-03-01T06:00Z')], bookings: { S: { fare: 50 } } }), NOW).S, 'b');
   // moving b to another booking keeps ABC123's fare for a, and b gets the new booking's fare
   S.saveFlight(st, { ...st.flights[1], bookingCode: 'XYZ999' }, 300, S.newExpense());
   assert.strictEqual(`${st.bookings.ABC123.fare}:${st.bookings.XYZ999.fare}:${E.segmentFare(st, st.flights[0])}:${E.segmentFare(st, st.flights[1])}`, '800:300:800:300');
@@ -801,6 +804,10 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   const named = state({ flights: ['__proto__', 'constructor'].map(id => lhBiz({ id })) }).flights;
   assert.strictEqual(named.map(f => `${f.id in Object.prototype}:${E.co2WhatIf(f, S.newPlan(), NOW)}`).join(), 'false:null,false:null');
   assert.strictEqual(`${st.flights.length}:${st.flights[1].id}:${st.adjustments.length}:${st.stays.length}:${Object.keys(st.apiCache)}:${st.settings.currency}`, '3:ok-1:1:0:LH2 2026-01-01:EUR');
+  // corrections and stays keep only their own fields, as whole numbers (a correction can be negative) and text
+  const odd = state({ adjustments: [{ date: '2026-04-01', p: '-12.4', qp: '1e400', hon: {}, remark: 7, extra: 1 }], stays: [{ date: '2026-04-02', nights: -3, hotel: { x: 1 } }] });
+  assert.strictEqual(JSON.stringify([odd.adjustments[0], odd.stays[0]].map(({ id, ...x }) => x)),
+    '[{"date":"2026-04-01","p":-12,"qp":0,"hon":0,"remark":"7"},{"date":"2026-04-02","hotel":"","nights":0,"remark":""}]');
   // invalid cached lookups are dropped even when a flight uses them (not only by the prune)
   const used = state({ flights: ['LH1', 'LH2', 'LH4', 'LH5', 'LH6', 'LH7'].map(n => ({ date: '2026-01-01', flightNo: n })), apiCache: rawCache });
   assert.strictEqual(Object.keys(used.apiCache).join(), 'LH2 2026-01-01');
@@ -910,6 +917,9 @@ const costParts = (m) => Object.entries(m).filter(([, v]) => v.employer || v.per
   assert.strictEqual(['2026-05-11T21:59Z', '2026-05-11T22:00Z'].map(t => E.isPlanned(f, new Date(t))).join(), 'true,false');
   // without times (or with those of another date) by the date in the browser's time zone: flown from that day on
   assert.strictEqual([[{ ...f, date: '2026-05-13' }, noon('2026-05-12')], [flight({ date: TODAY }), NOW], [flight({ date: '2026-06-16' }), NOW]].map(([x, now]) => E.isPlanned(x, now)).join(), 'true,false,true');
+  // flights of one day by departure as moments (an edited .json may give an offset instead of Z), those without times last
+  const at = (id, utc) => ({ ...f, id, times: { ...f.times, dep: { scheduled: { utc, local: utc } } } });
+  assert.strictEqual([{ ...f, id: 'x', times: null }, at('y', '2026-05-11T22:30Z'), at('z', '2026-05-12T00:00+02:00')].sort(E.byDeparture).map(x => x.id).join(), 'z,y,x');
   // once departed it counts as flown, also for Extra Benefits: its Senator milestone (11 segments, see above) is unlocked
   const flown = (t) => {
     const now = new Date(t), h = E.history(st, 2026, now).find(x => x.year === 2026);
@@ -976,11 +986,11 @@ async function apiTests() {
   assert.strictEqual(`${jul.route.destination.iata}:${A.otherSeason(jul.entry, '2026-07-10')}`, 'OLB:false');
   const nov = await A.lookup(s2, 'LH1966', '2026-11-17', { now: october });
   assert.strictEqual(`${nov.fromCache}:${calls.length}:${Object.keys(s2.apiCache).join('|')}`, 'false:4:LH1966 2026-07-10|LH1966 2026-11-17');   // its own key
-  assert.strictEqual(`${A.otherSeason(nov, '2026-11-17')}:${A.isProvisional(nov, '2026-11-17', '2026-10-18')}`, 'true:false');   // summer answer, winter flight
+  assert.strictEqual(`${A.otherSeason(nov, '2026-11-17')}:${A.isProvisional(nov, '2026-11-17', '', noon('2026-10-18'))}`, 'true:false');   // summer answer, winter flight
   assert.strictEqual((await A.lookup(s2, 'LH1966', '2026-11-17', { now: october })).fromCache, true);   // not asked again before winter
   dest = 'BER';
   const info = A.lookupInfo(nov, 'LH1966');
-  assert.strictEqual(`${A.isProvisional(info, '2026-11-17', '2026-10-25')}:${info.date}`, 'true:2026-11-17');   // f.routeLookup tells too
+  assert.strictEqual(`${A.isProvisional(info, '2026-11-17', '', noon('2026-10-25'))}:${info.date}`, 'true:2026-11-17');   // f.routeLookup tells too
   const again = await A.resolveRoute(s2, 'LH1966', null, '2026-11-17', { now: winter });                    // winter has started
   assert.strictEqual(`${again.entry.fromCache}:${again.route.destination.iata}:${A.otherSeason(again.entry, '2026-11-17')}`, 'false:BER:false');
   assert.strictEqual((await A.lookup(s2, 'LH1966', '2026-07-10', { now: winter })).fromCache, true);   // a past summer flight keeps its answer
@@ -1035,11 +1045,11 @@ async function apiTests() {
   assert.strictEqual(`${(await A.lookup(s5, 'LH7', D, at)).failure}:${A.cached(s5, 'LH7', D).error}`, 'undefined:HTTP 500');   // a server error is cached as before
   respond = viaRapid;
   // its route is for the date it was asked for: a flight moved to the summer is flagged and asked again
-  assert.strictEqual(`${A.lookupSeason(byDate.entry)}:${A.isProvisional(A.lookupInfo(byDate.entry, 'LH1966'), '2026-07-10', '2026-10-18', 'secret')}`, 'W26:true');
+  assert.strictEqual(`${A.lookupSeason(byDate.entry)}:${A.isProvisional(A.lookupInfo(byDate.entry, 'LH1966'), '2026-07-10', 'secret', noon('2026-10-18'))}`, 'W26:true');
   adb = () => reply(204, null);
   const none = await A.lookup(s3, 'LH1967', '2026-11-17', k);                                       // no such flight: adsbdb
   assert.strictEqual(`${none.provider}:${none.adbTried}:${none.adbNote}:${none.response.flightroute.destination.iata_code}`, 'undefined:true:no such flight on that date:OLB');
-  assert.strictEqual(A.isProvisional(none, '2026-11-17', '2026-10-18', 'secret'), false);          // asked once, not again
+  assert.strictEqual(A.isProvisional(none, '2026-11-17', 'secret', noon('2026-10-18')), false);          // asked once, not again
   assert.strictEqual(A.lookupInfo(none, 'LH1967').adbNote, 'no such flight on that date');           // the dialog says why
   adb = () => reply(400, { message: 'date out of range' });
   assert.strictEqual((await A.lookup(s3, 'LH1969', '2028-01-01', k)).adbNote, 'date not available: date out of range');
@@ -1053,9 +1063,9 @@ async function apiTests() {
   };
   const old = await A.lookup(s6, 'LH10', '2026-03-01', k);
   assert.strictEqual(`${old.adbNote}:${old.adbVia}:${s6.settings.aerodataboxLimits.direct.pastDays}:${asks6}`, 'older than your AeroDataBox plan allows (180 days):direct:180:1');
-  assert.strictEqual(`${A.outsidePlan(s6.settings, '2026-04-20', '2026-10-18')}|${A.outsidePlan(s6.settings, '2026-04-21', '2026-10-18')}`, 'older than your AeroDataBox plan allows (180 days)|');
+  assert.strictEqual(`${A.outsidePlan(s6.settings, '2026-04-20', noon('2026-10-18'))}|${A.outsidePlan(s6.settings, '2026-04-21', noon('2026-10-18'))}`, 'older than your AeroDataBox plan allows (180 days)|');
   assert.strictEqual((await A.lookup(s6, 'LH11', '2026-02-01', k)).adbNote, 'older than your AeroDataBox plan allows (180 days)');
-  assert.strictEqual(`${asks6}:${A.timesCalls(s6, 'LH12', null, '2026-02-01', '2026-10-18')}:${A.timesCalls(s6, 'LH12', null, '2026-10-01', '2026-10-18')}`, '1:0:1');   // not asked, not counted
+  assert.strictEqual(`${asks6}:${A.timesCalls(s6, 'LH12', null, '2026-02-01', noon('2026-10-18'))}:${A.timesCalls(s6, 'LH12', null, '2026-10-01', noon('2026-10-18'))}`, '1:0:1');   // not asked, not counted
   const notAsked = await A.refreshTimes(s6, 'LH10', '2026-03-01', { now: new Date(october.getTime() + 6 * 60000) });   // nor refreshed, and no wait starts
   assert.strictEqual(`${notAsked.note}:${asks6}:${A.cached(s6, 'LH10', '2026-03-01').refreshedAt}`, 'older than your AeroDataBox plan allows (180 days):1:undefined');
   assert.strictEqual(JSON.stringify(S.parse(JSON.stringify(s6)).settings.aerodataboxLimits), '{"direct":{"pastDays":180}}');   // saved in the .json
@@ -1065,16 +1075,16 @@ async function apiTests() {
   assert.strictEqual(A.whyNoTimes('date not available: Server busy.'), 'AeroDataBox: date not available: Server busy');
   s6.settings.aerodataboxVia = 'rapidapi';   // another way may have another plan: those dates may be asked again
   A.forgetPlanNotes(s6);
-  assert.strictEqual(`${A.cached(s6, 'LH10', '2026-03-01').adbTried}:${A.outsidePlan(s6.settings, '2026-02-01', '2026-10-18')}:${A.timesCalls(s6, 'LH10', null, '2026-03-01', '2026-10-18')}`, 'undefined::1');
+  assert.strictEqual(`${A.cached(s6, 'LH10', '2026-03-01').adbTried}:${A.outsidePlan(s6.settings, '2026-02-01', noon('2026-10-18'))}:${A.timesCalls(s6, 'LH10', null, '2026-03-01', noon('2026-10-18'))}`, 'undefined::1');
   s6.settings.aerodataboxVia = 'direct';
   s6.settings.aerodataboxLimits.rapidapi = { futureDays: 30 };
   A.forgetPlanNotes(s6, true);   // a new key forgets what the plans allowed, on every way of calling
-  assert.strictEqual(`${A.outsidePlan(s6.settings, '2026-02-01', '2026-10-18')}:${JSON.stringify(s6.settings.aerodataboxLimits)}`, ':{}');
+  assert.strictEqual(`${A.outsidePlan(s6.settings, '2026-02-01', noon('2026-10-18'))}:${JSON.stringify(s6.settings.aerodataboxLimits)}`, ':{}');
   // a date further ahead than the plan allows is not asked until it moves into the plan's range
   const s8 = state({ settings: { aerodataboxKey: 'own' } }), nov20 = { now: new Date('2026-11-20T10:00:00Z') };
   respond = (url) => url.includes('aerodatabox') ? reply(400, { message: 'Specified date must not be later than 30 day(s) from now.' }) : reply(404, { response: 'unknown callsign' });
   const ahead = await A.lookup(s8, 'LH14', '2026-12-10', { now: winter });   // 45 days after 26 Oct
-  assert.strictEqual(`${ahead.adbNote}:${s8.settings.aerodataboxLimits.rapidapi.futureDays}:${A.timesCalls(s8, 'LH14', null, '2026-12-10', '2026-10-26')}:${A.timesCalls(s8, 'LH14', null, '2026-12-10', '2026-11-20')}`,
+  assert.strictEqual(`${ahead.adbNote}:${s8.settings.aerodataboxLimits.rapidapi.futureDays}:${A.timesCalls(s8, 'LH14', null, '2026-12-10', noon('2026-10-26'))}:${A.timesCalls(s8, 'LH14', null, '2026-12-10', noon('2026-11-20'))}`,
     'further ahead than your AeroDataBox plan allows (30 days):30:0:1');
   respond = (url) => url.includes('aerodatabox') ? reply(200, [adbFlight]) : reply(404, null);
   assert.strictEqual((await A.lookup(s8, 'LH14', '2026-12-10', nov20)).provider, 'aerodatabox');
@@ -1087,7 +1097,7 @@ async function apiTests() {
   assert.ok(sentAt.length === 2 && sentAt[1] - sentAt[0] >= 30, `${sentAt}`);
   // an answer without an arrival time (e.g. a diverted flight, UA520 SAN–SFO) keeps the departure, with arr null, also in a saved file
   respond = (url) => url.includes('aerodatabox') ? reply(200, [{ ...adbFlight, departure: { ...adbFlight.departure, scheduledTime: { utc: '2026-11-17 06:15Z', local: '2026-11-17 07:15+01:00' } } }]) : reply(404, null);
-  const noArr = await A.lookup(s6, 'LH13', '2026-11-17', k), tNoArr = A.timesFromCache(noArr, 'LH13', '2026-11-17');
+  const noArr = await A.lookup(s6, 'LH13', '2026-11-17', k), tNoArr = A.timesFromCache(noArr, 'LH13');
   assert.strictEqual(`${noArr.provider}:${tNoArr.dep.scheduled.utc}:${tNoArr.arr}:${S.normalizeTimes(tNoArr).arr}`, 'aerodatabox:2026-11-17T06:15Z:null:null');
   assert.strictEqual(S.normalizeTimes({ ...tNoArr, arr: { scheduled: null } }).arr, null);   // as saved before this
   respond = viaRapid;
@@ -1095,11 +1105,11 @@ async function apiTests() {
   assert.strictEqual((await A.lookup(s3, 'LH1970', '2026-11-17', k)).adbNote, 'no route in its answer');
   adb = () => reply(429, null);
   const quota = await A.lookup(s3, 'LH1968', '2026-11-17', k);                                     // quota: adsbdb, ask again later
-  assert.strictEqual(`${quota.status}:${quota.adbError}:${quota.failure.reason}:${A.isProvisional(quota, '2026-11-17', '2026-10-18', 'secret')}`, 'ok:quota or rate limit reached (HTTP 429):quota:true');
+  assert.strictEqual(`${quota.status}:${quota.adbError}:${quota.failure.reason}:${A.isProvisional(quota, '2026-11-17', 'secret', noon('2026-10-18'))}`, 'ok:quota or rate limit reached (HTTP 429):quota:true');
   // AeroDataBox failed and adsbdb doesn't know the flight: no final answer, so it is asked (and counted) again
   respond = (url) => { calls.push(url); return url.includes('aerodatabox') ? reply(429, null) : reply(404, { response: 'unknown callsign' }); };
   const lost = await A.lookup(s3, 'LH1971', '2026-11-17', k);
-  assert.strictEqual(`${lost.status}:${lost.failure.reason}:${A.settled(lost, 'secret')}:${A.settled(lost, '')}:${A.timesCalls(s3, 'LH1971', null, '2026-11-17', '2026-10-18')}`, 'notfound:quota:false:true:1');
+  assert.strictEqual(`${lost.status}:${lost.failure.reason}:${A.settled(lost, 'secret')}:${A.settled(lost, '')}:${A.timesCalls(s3, 'LH1971', null, '2026-11-17', noon('2026-10-18'))}`, 'notfound:quota:false:true:1');
   respond = viaRapid;
   adb = () => reply(200, [adbFlight]);
   assert.strictEqual((await A.lookup(s3, 'LH1971', '2026-11-17', k)).provider, 'aerodatabox');
@@ -1125,7 +1135,7 @@ async function apiTests() {
   assert.strictEqual(`${withKey.fromCache}:${withKey.provider}`, 'false:aerodatabox');
   // so is adsbdb's "not found" of the same season: AeroDataBox may know the flight
   s2.apiCache['LH20 2026-10-20'] = { date: '2026-10-20', fetchedAt: '2026-10-01T10:00:00.000Z', status: 'notfound', response: null };
-  assert.strictEqual(`${A.timesCalls(s2, 'LH20', null, '2026-10-20', '2026-10-18')}:${(await A.lookup(s2, 'LH20', '2026-10-20', k)).provider}`, '1:aerodatabox');
+  assert.strictEqual(`${A.timesCalls(s2, 'LH20', null, '2026-10-20', noon('2026-10-18'))}:${(await A.lookup(s2, 'LH20', '2026-10-20', k)).provider}`, '1:aerodatabox');
 
   // times and aircraft: AeroDataBox gives them with the route (adsbdb knows none), in UTC and local time
   assert.strictEqual(`${A.isoTime('2026-11-17 06:15Z')}|${A.isoTime('2026-11-17 07:15+0100')}|${A.isoTime('2026-11-17T07:15:00-05:30')}|${A.isoTime('07:15')}`,
@@ -1137,23 +1147,23 @@ async function apiTests() {
   adb = () => reply(200, [timed]);
   calls.length = 0;
   const lk = await A.resolveRoute(s4, 'LH1966', null, '2026-11-17', k);
-  const t = A.timesFromCache(lk.entry, 'LH1966', '2026-11-17', lk.via);
-  assert.strictEqual(`${calls.length}:${t.dep.scheduled.utc}:${t.dep.scheduled.local}:${t.dep.terminal}:${t.arr.revised.utc}:${t.aircraft}:${t.reg}`,
-    '1:2026-11-17T06:15Z:2026-11-17T07:15+01:00:2:2026-11-17T07:31Z:Airbus A320 NEO:D-AINA');   // one request for route and times
+  const t = A.timesFromCache(lk.entry, 'LH1966', lk.via);
+  assert.strictEqual(`${calls.length}:${t.dep.scheduled.utc}:${t.dep.scheduled.local}:${t.dep.terminal}:${t.arr.revised.utc}:${t.aircraft}:${t.reg}:${t.flightNo} ${t.date}`,
+    '1:2026-11-17T06:15Z:2026-11-17T07:15+01:00:2:2026-11-17T07:31Z:Airbus A320 NEO:D-AINA:LH1966 2026-11-17');   // one request for route and times, of the lookup's date
   // at most how many requests a flight's times take (what "Refresh flight data" says it costs): a codeshare up to 2
-  assert.strictEqual([A.timesCalls(s4, 'LH1966', null, '2026-11-17', '2026-10-18'), A.timesCalls(s4, 'LH8', null, '2026-11-17', '2026-10-18'),
-    A.timesCalls(s4, 'UA8', 'LH8', '2026-11-17', '2026-10-18'), A.timesCalls(s4, 'UA8', 'LH1966', '2026-11-17', '2026-10-18')].join(), '0,1,2,0');
+  assert.strictEqual([A.timesCalls(s4, 'LH1966', null, '2026-11-17', noon('2026-10-18')), A.timesCalls(s4, 'LH8', null, '2026-11-17', noon('2026-10-18')),
+    A.timesCalls(s4, 'UA8', 'LH8', '2026-11-17', noon('2026-10-18')), A.timesCalls(s4, 'UA8', 'LH1966', '2026-11-17', noon('2026-10-18'))].join(), '0,1,2,0');
   // a cached route without times (adsbdb, or AeroDataBox before times were kept) asks AeroDataBox once more, and only it
   s4.apiCache['LH1966 2026-11-17'] = { ...nov, adbTried: undefined };   // adsbdb, summer route
   s4.apiCache['LH1967 2026-11-17'] = { date: '2026-11-17', fetchedAt: '2026-10-18T10:00:00.000Z', provider: 'aerodatabox', status: 'ok', response: { flightroute: { ...fr('BER').flightroute } } };
-  assert.strictEqual(`${A.timesCalls(s4, 'LH1967', null, '2026-11-17', '2026-10-18')}:${A.timesCalls(state(), 'LH1967', null, '2026-11-17')}`, '1:0');   // not without a key
+  assert.strictEqual(`${A.timesCalls(s4, 'LH1967', null, '2026-11-17', noon('2026-10-18'))}:${A.timesCalls(state(), 'LH1967', null, '2026-11-17')}`, '1:0');   // not without a key
   adb = () => reply(429, null);
   calls.length = 0;
   const kept = await A.lookup(s4, 'LH1967', '2026-11-17', k);
   assert.strictEqual(`${calls.length}:${kept.provider}:${kept.response.flightroute.destination.iata_code}:${A.wantsTimes(kept, 'secret')}`, '1:aerodatabox:BER:true');   // the route stays, asked again later
   adb = () => reply(204, null);
   await A.lookup(s4, 'LH1967', '2026-11-17', k);
-  assert.strictEqual(`${A.cached(s4, 'LH1967', '2026-11-17').adbTried}:${A.timesCalls(s4, 'LH1967', null, '2026-11-17', '2026-10-18')}`, 'true:0');   // no such flight: not again
+  assert.strictEqual(`${A.cached(s4, 'LH1967', '2026-11-17').adbTried}:${A.timesCalls(s4, 'LH1967', null, '2026-11-17', noon('2026-10-18'))}`, 'true:0');   // no such flight: not again
   adb = () => reply(200, [timed]);
   const added = await A.resolveRoute(s4, 'LH1966', null, '2026-11-17', k);
   assert.strictEqual(`${added.route.destination.iata}:${!!A.timesFromCache(added.entry)}`, 'BER:true');
@@ -1164,7 +1174,7 @@ async function apiTests() {
   const two = await A.resolveRoute(s4, 'LH2', null, '2026-11-17', k);
   assert.strictEqual(`${A.legs(two.entry).map(l => l.origin.iata_code + l.destination.iata_code)}:${two.leg}:${two.route.destination.iata}`, 'MUCHAM,HAMSYL:0:HAM');
   const second = await A.resolveRoute(s4, 'LH2', null, '2026-11-17', { ...k, route: { origin: { iata: 'HAM' }, destination: { iata: 'SYL' } } });
-  assert.strictEqual(`${second.entry.fromCache}:${second.leg}:${second.route.origin.iata}:${A.timesFromCache(second.entry, 'LH2', '2026-11-17', undefined, second.leg).dep.scheduled.utc}`,
+  assert.strictEqual(`${second.entry.fromCache}:${second.leg}:${second.route.origin.iata}:${A.timesFromCache(second.entry, 'LH2', undefined, second.leg).dep.scheduled.utc}`,
     'true:1:HAM:2026-11-17T09:00Z');
   assert.strictEqual(A.airport(s4, 'SYL').city, 'SYL');   // airports of every leg
 
@@ -1175,7 +1185,7 @@ async function apiTests() {
   assert.strictEqual((await A.refreshTimes(s4, 'LH5', '2026-11-17', later(4))).note, 'refreshed less than 5 minutes ago');
   adb = () => reply(200, [{ ...timed, departure: { ...timed.departure, revisedTime: { utc: '2026-11-17 06:45Z', local: '2026-11-17 07:45+01:00' } } }]);
   const fresh = await A.refreshTimes(s4, 'LH5', '2026-11-17', later(5));
-  assert.strictEqual(`${calls.length}:${fresh.note}:${A.timesFromCache(fresh.entry, 'LH5', '2026-11-17').dep.revised.utc}`, '1::2026-11-17T06:45Z');
+  assert.strictEqual(`${calls.length}:${fresh.note}:${A.timesFromCache(fresh.entry, 'LH5').dep.revised.utc}`, '1::2026-11-17T06:45Z');
   adb = () => reply(429, null);
   await assert.rejects(A.refreshTimes(s4, 'LH5', '2026-11-17', later(11)));
   assert.strictEqual(`${(await A.refreshTimes(s4, 'LH5', '2026-11-17', later(12))).note}:${calls.length}:${A.cached(s4, 'LH5', '2026-11-17').provider}`,
@@ -1185,7 +1195,7 @@ async function apiTests() {
   // codeshare: the operating flight's times
   calls.length = 0;
   const cs = await A.resolveRoute(s4, 'UA9', 'LH1966', '2026-11-17', k);
-  assert.strictEqual(`${calls.length}:${A.timesFromCache(cs.entry, 'UA9', '2026-11-17', cs.via).via}`, '0:LH1966');
+  assert.strictEqual(`${calls.length}:${A.timesFromCache(cs.entry, 'UA9', cs.via).via}`, '0:LH1966');
 
   // what a flight keeps of a lookup: its times, and the lookup and route unless the route was typed in
   const csf = flight({ flightNo: 'UA9', operatingFlightNo: 'LH1966', date: '2026-11-17' });

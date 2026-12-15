@@ -149,10 +149,16 @@
       return ok;
     };
   };
+  /**
+   * The entries with a real ISO date, each with only the fields of a new one (`make`: e.g. no asFlown, see
+   * E.whatIfFlight), those it lacks filled in.
+   */
   const list = (xs, make) => {
     const safeId = safeIds();
-    return (Array.isArray(xs) ? xs : []).filter(x => isObj(x) && E.parseDate(x.date) === x.date)   // a real ISO date
-      .map(x => ({ ...make(x.date), ...x, id: safeId(x.id) }));
+    return (Array.isArray(xs) ? xs : []).filter(x => isObj(x) && E.parseDate(x.date) === x.date).map((x) => {
+      const d = make(x.date);
+      return { ...Object.fromEntries(Object.keys(d).map(k => [k, x[k] !== undefined ? x[k] : d[k]])), id: safeId(x.id) };
+    });
   };
 
   /** Allowed values of a flight's choice fields; others get a new flight's default (upgradeClass: the booked class). */
@@ -199,12 +205,14 @@
   /** A cached lookup for the date of its key, with what reading it relies on: its time, status and routes (MM.api.legs). */
   const cacheEntry = (k, c) => MM.api.isCacheKey(k) && isObj(c) && c.date === k.slice(-10) && typeof c.fetchedAt === 'string'
     && ['ok', 'notfound', 'error'].includes(c.status) && MM.api.legs(c).every(route);
-  const normalizeFlight = (x) => {
-    const d = S.newFlight(x.date);
-    const f = Object.fromEntries(Object.keys(d).map(k => [k, x[k]]));   // only a flight's own fields (e.g. no asFlown, see E.whatIfFlight)
-    for (const k of ['bookingCode', 'flightNo', 'operatingFlightNo', 'notes']) {   // text: a number in an edited .json becomes text, anything else ''
-      f[k] = ['string', 'number'].includes(typeof f[k]) ? String(f[k]) : '';
-    }
+  /** Text: a number in an edited .json becomes text, anything else ''. */
+  const text = (x) => (['string', 'number'].includes(typeof x) ? String(x) : '');
+  /** A whole number, as the dialogs save them: anything else in an edited .json (text, Infinity) is 0. */
+  const whole = (x) => (Number.isFinite(+x) ? Math.round(+x) : 0);
+  /** A flight as list() gives it (only its own fields), with valid values. */
+  const normalizeFlight = (f) => {
+    const d = S.newFlight(f.date);
+    for (const k of ['bookingCode', 'flightNo', 'operatingFlightNo', 'notes']) f[k] = text(f[k]);
     f.route = route(f.route);
     f.routeLookup = routeLookup(f.routeLookup);
     f.times = S.normalizeTimes(f.times);
@@ -224,6 +232,9 @@
     f.expense = normalizeExpense(f.expense);
     return f;
   };
+  /** A point correction or a Marriott stay as list() gives it, with valid values (a correction can be negative). */
+  const normalizeAdjustment = (x) => ({ ...x, p: whole(x.p), qp: whole(x.qp), hon: whole(x.hon), remark: text(x.remark) });
+  const normalizeStay = (x) => ({ ...x, hotel: text(x.hotel), nights: Math.max(0, whole(x.nights)), remark: text(x.remark) });
 
   /** Calendar years the app accepts, e.g. for the starting status. */
   S.validYear = (y) => Number.isInteger(y) && y >= 2000 && y <= 2100;
@@ -344,8 +355,8 @@
     s.apiCache = Object.fromEntries(Object.entries(isObj(raw.apiCache) ? raw.apiCache : {}).filter(([k, c]) => cacheEntry(k, c)));
     s.flights = list(raw.flights, S.newFlight).map(normalizeFlight);
     s.settings.rules.pointsByYear = normalizePointsByYear(set.rules, s.flights);
-    s.adjustments = list(raw.adjustments, S.newAdjustment);
-    s.stays = list(raw.stays, S.newStay);
+    s.adjustments = list(raw.adjustments, S.newAdjustment).map(normalizeAdjustment);
+    s.stays = list(raw.stays, S.newStay).map(normalizeStay);
     for (const [k, b] of Object.entries(isObj(raw.bookings) ? raw.bookings : {})) {
       if (E.bookingKey(k)) s.bookings[E.bookingKey(k)] = { fare: amount(isObj(b) && b.fare), expense: normalizeExpense(isObj(b) && b.expense) };
     }

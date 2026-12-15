@@ -52,8 +52,8 @@
    * Why the plan can't answer for `date`, from the limits learned for the way AeroDataBox is called
    * (state.settings.aerodataboxLimits, per A.ADB_VIA key: plans differ), or ''. Such a date is not asked: it costs units.
    */
-  A.outsidePlan = (settings, date, today = E.todayISO()) => {
-    const l = settings.aerodataboxLimits[A.adbVia(settings.aerodataboxVia)] || {};
+  A.outsidePlan = (settings, date, now = new Date()) => {
+    const today = E.todayISO(now), l = settings.aerodataboxLimits[A.adbVia(settings.aerodataboxVia)] || {};
     if (l.pastDays && date < shiftDays(today, -l.pastDays)) return planNote({ pastDays: l.pastDays });
     if (l.futureDays && date > shiftDays(today, l.futureDays)) return planNote({ futureDays: l.futureDays });
     return '';
@@ -141,8 +141,8 @@
    * A provisional answer worth asking again: looked up in another season, and either the flight's season has started
    * or AeroDataBox can be asked (a key is set, and AeroDataBox has not had its last word on this date yet: adbTried).
    */
-  A.isProvisional = (lk, date, today = E.todayISO(), key = '') => A.otherSeason(lk, date)
-    && (E.iataSeason(today) === E.iataSeason(date) || (!!key && !lk.adbTried));
+  A.isProvisional = (lk, date, key = '', now = new Date()) => A.otherSeason(lk, date)
+    && (E.iataSeason(E.todayISO(now)) === E.iataSeason(date) || (!!key && !lk.adbTried));
 
   /**
    * What a flight remembers about the lookup of `flightNo` (f.routeLookup); operating: the operating flight asked
@@ -216,9 +216,9 @@
    * 401/403, quota 429) carry their reason. A date outside the plan's range (A.outsidePlan) is not asked; a 400 answer
    * that names the range teaches it (state.settings.aerodataboxLimits, per way of calling).
    */
-  const askAeroDataBox = async (no, date, settings, today = E.todayISO()) => {
+  const askAeroDataBox = async (no, date, settings, now) => {
     const viaKey = A.adbVia(settings.aerodataboxVia), via = A.ADB_VIA[viaKey], key = settings.aerodataboxKey;
-    const outside = A.outsidePlan(settings, date, today);
+    const outside = A.outsidePlan(settings, date, now);
     if (outside) return { note: outside };
     await nextTurn();
     const res = await get(`${via.base}/flights/number/${encodeURIComponent(no)}/${date}?dateLocalRole=Departure${via.query ? via.query(key) : ''}`,
@@ -251,13 +251,15 @@
 
   /**
    * Flight times and aircraft of leg `leg` of a cache entry (A.legs), as a flight keeps them (f.times; see
-   * E.flightTimes): for the flight number `flightNo` on `date`, `via` the operating flight that gave them. null when the
-   * entry has none (adsbdb knows no times); arr is null when AeroDataBox gives no arrival time (e.g. a diverted flight).
+   * E.flightTimes): for the flight number `flightNo` on the date the entry was looked up for, `via` the operating flight
+   * that gave them. So times never carry another date than their lookup's, e.g. when the flight's date changed while it
+   * ran. null when the entry has none (adsbdb knows no times); arr is null when AeroDataBox gives no arrival time (e.g. a
+   * diverted flight).
    */
-  A.timesFromCache = (entry, flightNo, date, via, leg = 0) => {
+  A.timesFromCache = (entry, flightNo, via, leg = 0) => {
     const fr = A.legs(entry)[leg], sc = fr && fr.schedule;
     if (!sc || !sc.departure || !sc.departure.scheduled) return null;
-    return { flightNo, date, via, provider: entry.provider, fetchedAt: entry.fetchedAt,
+    return { flightNo, date: entry.date, via, provider: entry.provider, fetchedAt: entry.fetchedAt,
       dep: sc.departure, arr: sc.arrival && sc.arrival.scheduled ? sc.arrival : null, aircraft: sc.aircraft, reg: sc.reg };
   };
   /**
@@ -288,11 +290,11 @@
     const no = iataFlightNo.toUpperCase(), key = state.settings.aerodataboxKey, ck = A.cacheKey(no, date);
     const cached = state.apiCache[ck], adbVia = A.adbVia(state.settings.aerodataboxVia);   // adbVia: which way gave adbNote
     const failed = (provider, err) => A.repeats(err) ? { provider, reason: err.reason, message: err.message } : undefined;
-    if (A.settled(cached, key) && !force && !A.isProvisional(cached, date, E.todayISO(now), key)) {
+    if (A.settled(cached, key) && !force && !A.isProvisional(cached, date, key, now)) {
       if (!(cached.status === 'ok' && A.wantsTimes(cached, key))) return { ...cached, fromCache: true };
       // a route without times: only AeroDataBox can add them, and an answer without them keeps the route
       try {
-        const { response, note } = await askAeroDataBox(no, date, state.settings, E.todayISO(now));
+        const { response, note } = await askAeroDataBox(no, date, state.settings, now);
         if (response) return { ...(state.apiCache[ck] = { date, fetchedAt: now.toISOString(), provider: 'aerodatabox', status: 'ok', response }), fromCache: false };
         Object.assign(cached, adbNoRoute(note, adbVia));
       } catch (err) {   // e.g. the quota: asked again next time
@@ -304,7 +306,7 @@
     let adbFailure;
     if (key) {
       try {
-        const { response, note } = await askAeroDataBox(no, date, state.settings, E.todayISO(now));
+        const { response, note } = await askAeroDataBox(no, date, state.settings, now);
         if (response) Object.assign(entry, { provider: 'aerodatabox', status: 'ok', response });
         else Object.assign(entry, adbNoRoute(note, adbVia));
       } catch (err) {
@@ -357,10 +359,10 @@
     const cached = state.apiCache[ck];
     if (!key) return { entry: cached, note: 'no AeroDataBox key' };
     if (now.getTime() < A.refreshAllowedAt(cached)) return { entry: cached, note: `refreshed less than ${A.refreshGap / 60000} minutes ago` };
-    const outside = A.outsidePlan(state.settings, date, E.todayISO(now));
+    const outside = A.outsidePlan(state.settings, date, now);
     if (outside) return { entry: cached, note: outside };   // not asked, so the wait doesn't start
     if (cached) cached.refreshedAt = now.toISOString();   // failed requests count too
-    const { response, note } = await askAeroDataBox(no, date, state.settings, E.todayISO(now));
+    const { response, note } = await askAeroDataBox(no, date, state.settings, now);
     if (!response) return { entry: cached, note };
     const entry = state.apiCache[ck] = { date, fetchedAt: now.toISOString(), provider: 'aerodatabox', status: 'ok', response };
     return { entry, note: '' };
@@ -372,12 +374,12 @@
    * whose operating flight may give no route, so that its own number is asked too. 0 for a date outside the plan's
    * range (A.outsidePlan): it is not asked.
    */
-  A.timesCalls = (state, flightNo, operatingIata, date, today = E.todayISO()) => {
+  A.timesCalls = (state, flightNo, operatingIata, date, now = new Date()) => {
     const key = state.settings.aerodataboxKey;
-    if (!key || A.outsidePlan(state.settings, date, today)) return 0;
+    if (!key || A.outsidePlan(state.settings, date, now)) return 0;
     const asks = (no) => {
       const c = A.cached(state, no, date);
-      return !A.settled(c, key) || A.isProvisional(c, date, today, key) || (c.status === 'ok' && A.wantsTimes(c, key));
+      return !A.settled(c, key) || A.isProvisional(c, date, key, now) || (c.status === 'ok' && A.wantsTimes(c, key));
     };
     if (!operatingIata) return asks(flightNo) ? 1 : 0;
     const op = A.cached(state, operatingIata, date), opRoute = !!op && op.status === 'ok';
@@ -417,7 +419,7 @@
    * (f.routeLookup) and the route it gave.
    */
   A.applyLookup = (f, res) => {
-    f.times = A.timesFromCache(res.entry, f.flightNo, f.date, res.via, res.leg);
+    f.times = A.timesFromCache(res.entry, f.flightNo, res.via, res.leg);
     if (f.route && f.route.source === 'manual') return;
     const op = E.operating(f);
     f.routeLookup = A.lookupInfo(res.entry, E.parseFlightNo(f.flightNo).iata, res.via, op ? op.iata : undefined);

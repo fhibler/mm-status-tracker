@@ -165,10 +165,26 @@ frame.remove();
   $('#btnLookup').click();
   await until(() => route() === 'FRA→BER');
   assert.strictEqual(`${route()}|${asked}|${/from AeroDataBox for 2027\/01\/10/.test(info())}`, 'FRA→BER|adb LH100 2027-01-10|true');
-  $('#btnSaveFlight').click();
-  await until(() => !$('#flightDialog').open);
-  const { flights, apiCache } = win.MM.store.load(), f = flights[0];
+  const saveFlight = async () => {
+    $('#btnSaveFlight').click();
+    await until(() => !$('#flightDialog').open);
+    return win.MM.store.load();
+  };
+  const { flights, apiCache } = await saveFlight(), f = flights[0];
   assert.strictEqual(`${f.route.provider}:${f.route.destination.iata}:${f.routeLookup.adbTried}:${f.times.dep.scheduled.utc}:${apiCache['LH100 2027-01-10'].provider}`,
     'aerodatabox:BER:undefined:2027-01-10T06:00Z:aerodatabox');
+
+  // a date typed while a lookup runs: the answer's times are those of the date asked, so they aren't kept for the new one
+  $('tbody tr[data-id="a"]').click();
+  let answer;
+  const gate = new Promise(r => (answer = r));
+  respond = async (url) => { await gate; return online(url); };
+  $('#btnLookup').click();
+  form.date.value = '2027/01/14';
+  form.date.dispatchEvent(new win.Event('input', { bubbles: true }));   // not left yet, so not looked up yet
+  answer();
+  await until(() => /Looked up for LH100 on 2027\/01\/10\./.test(info()));
+  const moved = (await saveFlight()).flights[0];
+  assert.strictEqual(`${moved.date}:${moved.times}`, '2027-01-14:null');
   frame.remove();
 }

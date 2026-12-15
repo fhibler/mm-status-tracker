@@ -61,10 +61,13 @@
   };
   /** Scheduled departure of a flight in UTC ("2026-11-17T06:15Z"), or '' without looked-up times. */
   E.depUtc = (f) => { const t = E.flightTimes(f); return t ? t.dep.scheduled.utc : ''; };
-  /** Flights and trains by date, then by departure in UTC; those without times last on their date. */
+  /**
+   * Flights and trains by date, then by departure (as moments: a time from an edited .json may carry an offset instead
+   * of Z); those without times last on their date.
+   */
   E.byDeparture = (a, b) => {
     const x = E.depUtc(a), y = E.depUtc(b);
-    return a.date.localeCompare(b.date) || (!x || !y ? !x - !y : x < y ? -1 : x > y ? 1 : 0);
+    return a.date.localeCompare(b.date) || (x && y ? Date.parse(x) - Date.parse(y) : !x - !y);
   };
 
   /**
@@ -247,6 +250,7 @@
    * Segment that carries the whole fare of each booking: booking code -> flight id. It is the booking's earliest
    * segment that counts (flown, or planned and in the forecast), else its earliest segment, so the fare is counted
    * once, in that segment's month and year, and isn't lost when a later segment is left out of the forecast.
+   * Earliest is by departure (E.byDeparture): of segments on one day, the first one flown.
    */
   E.fareHolders = (state, now = new Date()) => {
     const counts = (f) => E.inForecast(f, now);
@@ -255,7 +259,7 @@
       const k = E.bookingKey(f.bookingCode);
       if (!k) continue;
       const b = best[k];
-      if (!b || counts(f) > counts(b) || (counts(f) === counts(b) && (f.date.localeCompare(b.date) || f.id.localeCompare(b.id)) < 0)) best[k] = f;
+      if (!b || counts(f) > counts(b) || (counts(f) === counts(b) && (E.byDeparture(f, b) || f.id.localeCompare(b.id)) < 0)) best[k] = f;
     }
     const ids = {};
     for (const k of Object.keys(best)) ids[k] = best[k].id;

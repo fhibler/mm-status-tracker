@@ -13,8 +13,9 @@ $out = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'js') 'airports.j
 $rank = @{ 'large_airport' = 0; 'medium_airport' = 1; 'small_airport' = 2; 'seaplane_base' = 3 }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
+# well-formed codes only: they go into a JS string literal as they are (the city is cleaned below)
 $rows = Import-Csv -Path $Csv | Where-Object {
-  $_.iata_code -match '^[A-Z]{3}$' -and $rank.ContainsKey($_.type) -and
+  $_.iata_code -match '^[A-Z]{3}$' -and $_.iso_country -match '^[A-Z]{2}$' -and $rank.ContainsKey($_.type) -and
   ($_.type -ne 'small_airport' -and $_.type -ne 'seaplane_base' -or $_.scheduled_service -eq 'yes')
 } | Sort-Object { $rank[$_.type] }
 

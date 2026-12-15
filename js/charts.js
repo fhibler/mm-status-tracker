@@ -102,14 +102,14 @@
     for (const s of act.slice(1)) p += `H${X(s.d)}V${Y(s.v)}`;
     p += `H${X(endAct)}`;
     el('path', { d: p, fill: 'none', stroke: opts.color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
-    // forecast path (dashed) from today onward
+    // forecast path (dashed) from where the solid line ends
     if (todayD < days) {
       let q = `M${X(endAct)},${Y(lastAct)}`;
       for (const s of fc) { q += `H${X(Math.max(s.d, endAct))}V${Y(s.v)}`; }
       q += `H${X(days)}`;
       el('path', { d: q, fill: 'none', stroke: opts.color, 'stroke-width': 2, 'stroke-dasharray': '5 4', opacity: 0.85 }, svg);
     }
-    // markers for flights (a planned item dated in the past, the CO₂ booster what-if of a flown flight, sits at today like its step)
+    // markers for flights (a planned item dated earlier, e.g. the CO₂ booster what-if of a flown flight, sits where the solid line ends, like its step)
     for (const s of act.slice(1)) el('circle', { cx: X(s.d), cy: Y(s.v), r: 3.2, fill: opts.color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
     for (const s of fc) el('circle', { cx: X(Math.max(s.d, endAct)), cy: Y(s.v), r: 3.2, fill: 'var(--surface)', stroke: opts.color, 'stroke-width': 2 }, svg);
 
@@ -125,7 +125,7 @@
         if (rd > d) break;
         if (!r.planned) va += r.e[k];
         if (r.counts) vf += r.e[k];
-        if (rd === d && (!r.planned || d > todayD)) on.push(r);   // the day shows the flown value up to today
+        if (rd === d && (!r.planned || d > endAct)) on.push(r);   // the day shows the flown value up to the solid line's end
       }
       return { va, vf, on };
     };
@@ -134,7 +134,7 @@
       const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
       const d = Math.max(0, Math.min(days - 1, Math.round(((loc.x - m.l) / iw) * days)));
       const { va, vf, on } = valueAt(d);
-      const future = d > todayD;
+      const future = d > endAct;
       const v = future ? vf : va;
       cross.setAttribute('x1', X(d)); cross.setAttribute('x2', X(d)); cross.setAttribute('visibility', 'visible');
       dot.setAttribute('cx', X(d)); dot.setAttribute('cy', Y(v)); dot.setAttribute('visibility', 'visible');

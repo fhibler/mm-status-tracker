@@ -1678,7 +1678,7 @@
       const unknown = !r.origin.country || !r.destination.country;
       const key = state.settings.aerodataboxKey;
       /** What asks for the route of the flight's season (only for a route of another season, so lk is set). */
-      const again = () => (A.isProvisional(lk, draft.date, undefined, key) ? 'Click "Look up route" for the route on your date.'
+      const again = () => (A.isProvisional(lk, draft.date, key) ? 'Click "Look up route" for the route on your date.'
         : !key ? 'Add an AeroDataBox key in Settings to look up routes by date.'
         : lk.fetchedAt < draft.date ? 'Once that season has started, "Look up route" asks again.' : '');
       info.innerHTML = `${name(r.origin)} → ${name(r.destination)}${km ? ` · ${num(km)} km` : ''} · <span class="muted">${src}</span>` + resolved + other +
@@ -1730,7 +1730,7 @@
     $('#legSelect', info).addEventListener('change', (e) => {
       const i = +e.target.value;
       draft.route = { ...A.routeFromCache(entry, i), via: lk.via };
-      draft.times = A.timesFromCache(entry, draft.flightNo, draft.date, lk.via, i);
+      draft.times = A.timesFromCache(entry, lk.flightNo, lk.via, i);   // of the lookup, maybe for another date than the draft's
       form.origin.value = draft.route.origin.iata || '';
       form.destination.value = draft.route.destination.iata || '';
       updatePreview();
@@ -1906,7 +1906,7 @@
     // without a final answer (e.g. offline) the flight keeps its route with the lookup it came from, and its times
     draft.routeLookup = !final && hasRoute(draft.route) && before ? before
       : A.lookupInfo(res.entry, parsed.iata, res.via, op ? op.iata : undefined);
-    if (final) draft.times = A.timesFromCache(res.entry, draft.flightNo, draft.date, res.via, res.leg);
+    if (final) draft.times = A.timesFromCache(res.entry, parsed.iata, res.via, res.leg);   // of the number and date asked, which the draft may no longer have
     // a route typed in stays; one looked up for another number, operating flight or date goes when this one has none
     const drop = !res.route && final && draft.route && draft.route.source !== 'manual' && !lookedUpFor(before, draft);
     if (res.route || drop) {
